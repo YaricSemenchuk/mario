@@ -12190,7 +12190,7 @@ import * as THREE from 'three';
   const ISL = {};
   function resetIsland() {
     Object.assign(ISL, { trail: [], lost: null, sets: {}, race: null, clears: [], switches: null, magicT: 0, cp: null, deliveries: [], chases: [], beacons: null, carry: null,
-      surv: null, cup: null, tb: null, nt: null, ft: null, rb: null, cb: null, gp: null, tt: null });
+      surv: null, cup: null, tb: null, nt: null, ft: null, rb: null, cb: null, gp: null, tt: null, bay: null });
   }
   resetIsland();
   function awardStar(id) {
@@ -18939,6 +18939,7 @@ import * as THREE from 'three';
     gpUpdate(dt);
     tbUpdate(dt);
     ttUpdate(dt);
+    bayUpdate(dt);
     ntUpdate(dt);
     ftUpdate(dt);
     updatePerches(dt);
@@ -22873,14 +22874,16 @@ import * as THREE from 'three';
       put('metal', CONE, 0x1f3b3a, M4(x, y + 5.72, -d, .2, .22, .2));
       addSolid(x - .15, y, -d - .15, x + .15, y + 5, -d + .15, 'hard');
     };
-    const signal = (x, d, dir) => { // a traffic light on a mast arm reaching over the road; `dir` is the arm's direction [dx, dd]
+    const heads = [];
+    const signal = (x, d, dir, ix, axis) => { // a traffic light on a mast arm reaching over the road; `dir` is the arm's direction [dx, dd]
       put('metal', CYL, 0x2a2d33, M4(x, 3.3, -d, .13, 6.6, .13));
       const L2 = 5.5, ax = x + dir[0] * L2 / 2, ad = d + dir[1] * L2 / 2;
       put('metal', BOX, 0x2a2d33, M4(ax, 6.3, -ad, dir[0] ? L2 : .12, .12, dir[1] ? L2 : .12));
       for (const t of [.55, 1]) {
         const hx = x + dir[0] * L2 * t, hd = d + dir[1] * L2 * t;
         put('trim', BOX, 0x3a3a2a, M4(hx, 5.6, -hd, .4, 1.15, .4));
-        [[0xff3a2a, .35], [0xffc23a, 0], [0x3aff6a, -.35]].forEach(([c, oy], i) => put('neon', BOX, i === 2 ? c : (c & 0x3f3f3f) | 0x101010, M4(hx, 5.6 + oy, -hd, .42, .22, .42)));
+        [[0xff3a2a, .35], [0xffc23a, 0], [0x3aff6a, -.35]].forEach(([c, oy]) => put('neon', BOX, (c & 0x3f3f3f) | 0x101010, M4(hx, 5.6 + oy, -hd, .42, .22, .42)));
+        heads.push({ x: hx, z: -hd, ix, axis });
       }
       addSolid(x - .15, 0, -d - .15, x + .15, 6.6, -d + .15, 'hard');
     };
@@ -23074,9 +23077,9 @@ import * as THREE from 'three';
       }
     });
     // traffic lights on two corners of every crossing
-    for (const [x0, x1] of BAY_AVE) for (const [d0, d1] of BAY_ST) {
-      signal(x1 + .9, d0 - .9, [-1, 0]); signal(x0 - .9, d1 + .9, [1, 0]);
-    }
+    BAY_AVE.forEach(([x0, x1], i) => BAY_ST.forEach(([d0, d1], j) => {
+      signal(x1 + .9, d0 - .9, [-1, 0], i * 8 + j, 0); signal(x0 - .9, d1 + .9, [0, -1], i * 8 + j, 1);
+    }));
 
     // ---- across the bay: the downtown skyline, glass towers on a strip of land ----
     box('walk', 200, 330, -6, .4, -40, 330, 0xd8d2c8, 8);
@@ -23097,8 +23100,456 @@ import * as THREE from 'three';
       L.group.add(m);
     }
     B.star('bay.tower', -131, 6.6, 110);
+    ISL.bay = { cars: [], heads, lamps: null, t: 0, folk: [], folkPlan: folkPlan() };
+    bayLampsBuild(); bayTraffic(); folkLib();
+  }
+  // ---- the traffic lights: every crossing runs its own cycle (the avenue green, amber, the street green, amber), the
+  // crossings one after another a little later so a car let through meets a green wave ----
+  const BAY_CYCLE = 24, BAY_GREEN = 10, BAY_AMBER = 2;
+  function bayLight(ix, axis, t) { // 'g', 'a' or 'r' for the avenue (axis 0) or the street (axis 1) at crossing ix
+    const k = (t + (ix >> 3) * 3 + (ix & 7) * 5) % BAY_CYCLE, a = axis ? k - BAY_GREEN - BAY_AMBER : k;
+    return a >= 0 && a < BAY_GREEN ? 'g' : a >= BAY_GREEN && a < BAY_GREEN + BAY_AMBER ? 'a' : 'r';
+  }
+  function bayLampsBuild() {
+    const B2 = ISL.bay, n = B2.heads.length;
+    const m = new T.InstancedMesh(BOX, new T.MeshBasicMaterial({ toneMapped: false }), n);
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false;
+    m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    L.group.add(m); B2.lamps = m;
+  }
+  const BAY_LAMP = { g: [new T.Color(0x3aff6a).multiplyScalar(1.6), -.35], a: [new T.Color(0xffc23a).multiplyScalar(1.6), 0], r: [new T.Color(0xff3a2a).multiplyScalar(1.6), .35] };
+  function bayLamps() {
+    const B2 = ISL.bay, m = B2.lamps, M = new T.Matrix4();
+    B2.heads.forEach((h, i) => {
+      const [c, oy] = BAY_LAMP[bayLight(h.ix, h.axis, B2.t)];
+      m.setMatrixAt(i, M.makeScale(.44, .24, .44).setPosition(h.x, 5.6 + oy, h.z)); m.setColorAt(i, c);
+    });
+    m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+  }
+  // ---- the traffic: cars on loops round one or more blocks. A loop that turns right at every corner keeps to the
+  // kerb-side lane, one that turns left keeps to the inner lane; both drive on the right ----
+  const BAY_CARS = ['sport', 'gtr', 'camaro', 'challenger', 'ae86', 'delorean', 'rx7', 'cybertruck', 'aventador'];
+  const BAY_LOOPS = [ // [west avenue, east avenue, south street, north street, clockwise]
+    [0, 1, 0, 1, 1], [0, 1, 1, 2, 1], [0, 1, 2, 3, 1], [1, 2, 0, 1, 1], [1, 2, 1, 2, 1], [1, 2, 2, 3, 1],
+    [0, 2, 0, 3, 1], [0, 1, 0, 3, 0], [1, 2, 0, 3, 0], [0, 2, 1, 2, 0], [0, 2, 0, 2, 0], [0, 1, 1, 3, 0],
+  ];
+  function bayRoute([i0, i1, j0, j1, cw]) {
+    const ax = (i) => (BAY_AVE[i][0] + BAY_AVE[i][1]) / 2, sd = (j) => (BAY_ST[j][0] + BAY_ST[j][1]) / 2;
+    const off = cw ? 4.5 : 1.5, r = cw ? 4.5 : 8;
+    // the corners in the order driven ([x, d]); for a clockwise loop: up the west avenue, along the north street,
+    // down the east avenue, back along the south street
+    const C = cw ? [[ax(i0) + off, sd(j0) + off], [ax(i0) + off, sd(j1) - off], [ax(i1) - off, sd(j1) - off], [ax(i1) - off, sd(j0) + off]]
+      : [[ax(i1) + off, sd(j0) - off], [ax(i1) + off, sd(j1) + off], [ax(i0) - off, sd(j1) + off], [ax(i0) - off, sd(j0) - off]];
+    const pts = [], n = C.length;
+    for (let k = 0; k < n; k++) { // a straight up to the next corner, then a curve round it (a quadratic through the corner)
+      const P0 = C[k], P1 = C[(k + 1) % n], P2 = C[(k + 2) % n];
+      const l01 = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]), l12 = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]);
+      const ux = (P1[0] - P0[0]) / l01, ud = (P1[1] - P0[1]) / l01, vx = (P2[0] - P1[0]) / l12, vd = (P2[1] - P1[1]) / l12;
+      const a = [P0[0] + ux * r, P0[1] + ud * r], b = [P1[0] - ux * r, P1[1] - ud * r], c = [P1[0] + vx * r, P1[1] + vd * r];
+      const ls = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let t = 0; t < ls; t += 1) pts.push([a[0] + (b[0] - a[0]) * t / ls, a[1] + (b[1] - a[1]) * t / ls]);
+      const steps = Math.ceil(r * 1.6);
+      for (let q = 0; q < steps; q++) { const t = q / steps, u = 1 - t; pts.push([u * u * b[0] + 2 * u * t * P1[0] + t * t * c[0], u * u * b[1] + 2 * u * t * P1[1] + t * t * c[1]]); }
+    }
+    // resampled every metre, with heading, curvature (for the speed in the bends) and the stop lines before each crossing
+    const P = [];
+    let s = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [x, d] = pts[k], [nx, nd] = pts[(k + 1) % pts.length], l = Math.hypot(nx - x, nd - d) || 1;
+      P.push({ x, z: -d, tx: (nx - x) / l, tz: -(nd - d) / l, s }); s += l;
+    }
+    const total = s, stops = [];
+    for (let k = 0; k < P.length; k++) {
+      const p = P[k], q = P[(k + P.length - 3) % P.length];
+      p.k = Math.abs(Math.atan2(p.tx * q.tz - p.tz * q.tx, p.tx * q.tx + p.tz * q.tz)) / Math.max(.5, p.s - q.s || 3);
+      const at = (pp) => { for (let i = 0; i < BAY_AVE.length; i++) for (let j = 0; j < BAY_ST.length; j++) if (pp.x > BAY_AVE[i][0] && pp.x < BAY_AVE[i][1] && -pp.z > BAY_ST[j][0] && -pp.z < BAY_ST[j][1]) return i * 8 + j; return -1; };
+      const here = at(p), prev = at(P[(k + P.length - 1) % P.length]);
+      if (here >= 0 && prev !== here) stops.push({ s: (p.s - 4.2 + total) % total, ix: here, axis: Math.abs(p.tz) > Math.abs(p.tx) ? 0 : 1 });
+    }
+    for (const p of P) p.v = Math.min(12.5, Math.sqrt(3.2 / Math.max(p.k, 1e-3)));
+    for (let pass = 0; pass < 2; pass++) for (let k = P.length - 1; k >= 0; k--) { const nx = P[(k + 1) % P.length]; P[k].v = Math.min(P[k].v, Math.sqrt(nx.v * nx.v + 2 * 4 * 1)); }
+    return { P, total, stops };
+  }
+  function bayAt(rt, s) {
+    s = ((s % rt.total) + rt.total) % rt.total;
+    const P = rt.P, i = Math.min(P.length - 1, Math.floor(s / rt.total * P.length));
+    let k = i; while (k > 0 && P[k].s > s) k--; while (k < P.length - 1 && P[k + 1].s <= s) k++;
+    const a = P[k], b = P[(k + 1) % P.length], t = clamp((s - a.s) / Math.max(.01, (k + 1 < P.length ? b.s : rt.total) - a.s), 0, 1);
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: a.tx, tz: a.tz, v: a.v, i: k };
+  }
+  function bayTraffic() {
+    const B2 = ISL.bay, r = rng(1601);
+    B2.routes = BAY_LOOPS.map(bayRoute);
+    B2.routes.forEach((rt, ri) => {
+      const n = Math.max(1, Math.round(rt.total / 110));
+      for (let k = 0; k < n; k++) {
+        const id = BAY_CARS[Math.floor(r() * BAY_CARS.length)], g = rideModel(id);
+        g.rotation.order = 'YXZ'; L.group.add(g);
+        B2.cars.push({ g, rt, s: (k + r() * .4) * rt.total / n, spd: 0, hw: RIDES[id].hw || 1, stuck: 0, ghost: 0 });
+      }
+    });
+  }
+  // speeds: a car keeps to its bends' limits, stops before a red or amber light, keeps its distance to anything in front
+  // (another car, the hero) and, stuck for long with nothing red ahead, slips through (so two cars can never lock)
+  function bayUpdate(dt) {
+    const B2 = ISL.bay; if (!B2) return;
+    B2.t += dt; bayLamps();
+    const cars = B2.cars, hx = P.pos.x, hz = P.pos.z;
+    for (const c of cars) {
+      const rt = c.rt, p = bayAt(rt, c.s);
+      let want = bayAt(rt, c.s + 6).v;
+      for (const st of rt.stops) {
+        const ds = (st.s - c.s + rt.total) % rt.total;
+        if (ds > 40) continue;
+        const L2 = bayLight(st.ix, st.axis, B2.t);
+        if (L2 === 'r' || (L2 === 'a' && ds > 6)) want = Math.min(want, ds < .4 ? 0 : Math.sqrt(2 * 5 * Math.max(0, ds - .4)));
+      }
+      let block = Infinity;
+      const probe = (ox, oz, gap) => {
+        const dx = ox - p.x, dz = oz - p.z, ahead = dx * p.tx + dz * p.tz, side = Math.abs(dx * p.tz - dz * p.tx);
+        if (ahead > 0 && ahead < 16 && side < 2.2) block = Math.min(block, ahead - gap);
+      };
+      if (c.ghost <= 0) for (const o of cars) if (o !== c) probe(o.g.position.x, o.g.position.z, 5.2);
+      if (Math.abs(P.pos.y - .2) < 3) probe(hx, hz, P.veh ? 5.4 : 3.2);
+      for (const f of B2.folk) if (f.o.position.y < .1) probe(f.o.position.x, f.o.position.z, 3.4); // people out on the road
+      if (block < Infinity) want = Math.min(want, Math.max(0, block) * 1.3);
+      c.stuck = want < .3 && c.spd < .3 ? c.stuck + dt : 0;
+      if (c.stuck > 6) { c.ghost = 2; c.stuck = 0; } if (c.ghost > 0) c.ghost -= dt;
+      c.spd = want > c.spd ? Math.min(want, c.spd + 3 * dt) : Math.max(want, c.spd - 9 * dt);
+      c.s = (c.s + c.spd * dt) % rt.total;
+      const q = bayAt(rt, c.s), back = bayAt(rt, c.s - 2.4), yaw = Math.atan2(q.x - back.x, q.z - back.z);
+      c.g.position.set(q.x, 0, q.z); c.g.rotation.y = yaw;
+      const far = (c.g.position.x - camera.position.x) ** 2 + (c.g.position.z - camera.position.z) ** 2 > 170 * 170;
+      c.g.visible = !far;
+      if (!far) spinRide(c.g, dt, 1);
+    }
+    bayHits(dt); folkUpdate(dt);
+  }
+  // the hero against the traffic: pushed out of a car's box; on foot, a car going at speed knocks him over
+  function bayHits(dt) {
+    const B2 = ISL.bay; B2.bumpT = (B2.bumpT || 0) - dt;
+    if (G.state !== 'playing') return;
+    const hr = P.veh ? (P.veh.hw || 1) : .45;
+    for (const c of B2.cars) {
+      const g = c.g, fx = Math.sin(g.rotation.y), fz = Math.cos(g.rotation.y);
+      const dx = P.pos.x - g.position.x, dz = P.pos.z - g.position.z, lz = dx * fx + dz * fz, lx = dx * fz - dz * fx;
+      const ex = c.hw + hr - Math.abs(lx), ez = 2.3 + hr - Math.abs(lz);
+      if (ex <= 0 || ez <= 0 || P.pos.y > 1.6) continue;
+      let px = 0, pz = 0;
+      if (ex < ez) { const k = Math.sign(lx) * ex; px = fz * k; pz = -fx * k; } else { const k = Math.sign(lz) * ez; px = fx * k; pz = fz * k; }
+      if (freeAt(P.pos.x + px, P.pos.y, P.pos.z + pz)) { P.pos.x += px; P.pos.z += pz; }
+      const l = Math.hypot(px, pz) || 1, into = -(P.vel.x * px + P.vel.z * pz) / l;
+      if (into > 0) { P.vel.x += px / l * into; P.vel.z += pz / l * into; }
+      if (!P.veh && c.spd > 4 && P.inv <= 0) { // knocked flying, no harm done
+        P.vel.x = fx * c.spd * .9 + px / l * 3; P.vel.z = fz * c.spd * .9 + pz / l * 3; P.vel.y = 7; P.onGround = false; P.inv = 1; P.hurtT = .6;
+        Snd.sfx.yelp(); G.shake = Math.max(G.shake, .3);
+      }
+      c.spd *= P.veh ? .5 : .2;
+      if (B2.bumpT <= 0) { B2.bumpT = .5; Snd.sfx.bump(); G.shake = Math.max(G.shake, .12); }
+    }
   }
 
+  // ---- the people of the bay: two base bodies (his with three hairstyles, hers with two), dressed by a shader from
+  // where each point of the body is at rest (its height and how far out from the middle), walking round the blocks,
+  // strolling and jogging on the promenade, standing about, dancing and lying in the sun on the beach. Each is one
+  // skinned mesh (body and hair merged). A car at speed knocks them flying; they lie a while and get up again ----
+  const FOLK = { lib: null, wait: null, failed: false };
+  const FOLK_CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', jog: 'Jog_Fwd_Loop', run: 'Sprint_Loop', talk: 'Idle_Talking_Loop', sit: 'Sitting_Idle_Loop',
+    dance: 'Dance_Loop', fall: 'Death01', hit: 'Hit_Chest' };
+  const FOLK_PACE = { walk: 1.25, jog: 3.1, run: 5.2 }; // the speeds the clips step at (m/s)
+  function folkLib() {
+    if (FOLK.wait) return FOLK.wait;
+    return FOLK.wait = charKit().then((kit) => Promise.all(['folk_m', 'folk_f', 'folk_anims'].map((f) => kit.loader.loadAsync('models/chars/' + f + '.glb')))
+      .then(([m, f, a]) => { FOLK.lib = { clone: kit.clone, bodies: [folkBody(m), folkBody(f)], clips: a.animations }; }))
+      .catch((e) => { FOLK.failed = true; console.warn('folk', e); });
+  }
+  // a component of an attribute, whatever it is stored as (the packer leaves them normalised integers)
+  const folkC = (a, i, c) => c === 0 ? a.getX(i) : c === 1 ? a.getY(i) : c === 2 ? a.getZ(i) : a.getW(i);
+  function folkMerge(geos) {
+    const out = new T.BufferGeometry();
+    let nv = 0, ni = 0;
+    for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
+    for (const n of ['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight']) {
+      const sz = geos[0].attributes[n].itemSize, arr = n === 'skinIndex' ? new Uint16Array(nv * sz) : new Float32Array(nv * sz);
+      let o = 0;
+      for (const g of geos) { const a = g.attributes[n]; for (let i = 0; i < a.count; i++) for (let c = 0; c < sz; c++) arr[o++] = folkC(a, i, c); }
+      out.setAttribute(n === 'color' ? 'region' : n, new T.BufferAttribute(arr, sz));
+    }
+    const idx = new Uint32Array(ni);
+    let o = 0, base = 0;
+    for (const g of geos) { for (let i = 0; i < g.index.count; i++) idx[o++] = g.index.getX(i) + base; base += g.attributes.position.count; }
+    out.setIndex(new T.BufferAttribute(idx, 1));
+    return shared(out);
+  }
+  // one body file: the bare body (hair meshes taken off) to clone, and the body merged with each hairstyle
+  function folkBody(g) {
+    const ms = []; g.scene.traverse((o) => { if (o.isSkinnedMesh) ms.push(o); });
+    const body = ms.find((m) => !/^Hair/.test(m.name)), hairs = ms.filter((m) => m !== body);
+    for (const h of hairs) h.removeFromParent();
+    return { scene: g.scene, map: body.material.map, geos: Object.fromEntries(hairs.map((h) => [h.name.replace('Hair_', ''), folkMerge([body.geometry, h.geometry])])) };
+  }
+  // the clothes: shoes below cut.x of the height, trousers between cut.y and cut.w, the top between top.x and top.y
+  // (higher over the shoulders) out to cut.z from the middle (the sleeves); the bodies' own dark swimwear gets `swim`
+  function folkMat(map, o) {
+    const m = new T.MeshStandardMaterial({ map, roughness: .78, metalness: 0 });
+    const u = {
+      uShirt: { value: new T.Color(o.shirt) }, uPants: { value: new T.Color(o.pants) }, uShoe: { value: new T.Color(o.shoe) },
+      uHair: { value: new T.Color(o.hair) }, uSwim: { value: new T.Color(o.swim) }, uSkin: { value: new T.Color().setRGB(...o.skin) },
+      uCut: { value: new T.Vector4(o.shoeH, o.lo, o.sleeve, o.waist) }, uTop: { value: new T.Vector2(o.topLo, o.top) },
+    };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 region; varying vec3 vRegion;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRegion = region;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vRegion; uniform vec3 uShirt, uPants, uShoe, uHair, uSwim, uSkin; uniform vec4 uCut; uniform vec2 uTop;`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 tx = diffuseColor.rgb; float h = vRegion.x, w = vRegion.y, lum = dot(tx, vec3(.3, .59, .11));
+          float fold = clamp(.5 + lum * 1.4, .55, 1.08); // the folds and shading of the painted body show through the cloth
+          vec3 c = tx * uSkin;
+          if (lum < .07 && h > .38 && h < .8) c = uSwim * (.75 + lum * 4.);
+          if (vRegion.z > .5) c = uHair * (.7 + .8 * lum);
+          else if (h < uCut.x) c = uShoe * fold;
+          else if (h >= uTop.x && h < uTop.y + (w > .09 ? .06 : 0.) && (h < .71 || w < uCut.z)) c = uShirt * fold; // the arms (out level at rest) up to the sleeves
+          else if (h > uCut.y && h < uCut.w) c = uPants * fold;
+          diffuseColor.rgb = c;
+        }`);
+    };
+    m.customProgramCacheKey = () => 'folk';
+    return m;
+  }
+  const FOLK_SKIN = [[1, .93, .88], [.92, .78, .68], [.74, .56, .44], [.52, .37, .28], [.36, .25, .19], [1.04, .96, .9]];
+  const FOLK_HAIR = [0x1a1410, 0x2e1f14, 0x4a3020, 0x7a5232, 0xc8a060, 0x8a3a1c, 0x9a948c];
+  const FOLK_TEE = [0xf7f3ea, 0xff8fb0, 0x46c8d0, 0xffd45a, 0x7fd68a, 0xff7a5a, 0x2a2e3a, 0x6a8ad8, 0xe8e0f8, 0xf59ad0];
+  const FOLK_BOT = [0xd8c8a4, 0xf2efe6, 0x3a5a8a, 0x2a3040, 0x5a6a48, 0x8a6a50, 0x30a0b0, 0xf28aa8];
+  const FOLK_SHOE = [0xf4f4f0, 0x22242a, 0x8a5a3a, 0xd84a3a, 0x3a6ad8];
+  const FOLK_SWIM = [0xff4a7a, 0x22c8d8, 0xffd23a, 0xff7a2a, 0x3a5ae8, 0xf4f4f0, 0x2a2a30];
+  // an outfit for a body (0 him, 1 her): for the streets, or for the beach
+  function folkOutfit(r, she, beach) {
+    const pk = (a) => a[Math.floor(r() * a.length)];
+    const o = { skin: pk(FOLK_SKIN), hair: pk(FOLK_HAIR), shirt: pk(FOLK_TEE), pants: pk(FOLK_BOT), shoe: pk(FOLK_SHOE), swim: pk(FOLK_SWIM),
+      shoeH: .055, lo: .3, sleeve: .33, waist: .54, topLo: .52, top: .8 };
+    if (beach) { // trunks or a bikini, barefoot, now and then an open shirt or a top
+      o.shoeH = r() < .5 ? 0 : .045; o.shoe = pk([0x2a2a30, 0xff6a3a, 0x3ac8d8]);
+      o.topLo = 2; o.lo = she ? 2 : .43; o.waist = she ? 0 : .535; o.pants = o.swim;
+      if (r() < .25) { o.topLo = .6; o.top = .8; o.sleeve = she ? .19 : .33; }
+    } else if (she) {
+      const k = r();
+      if (k < .3) { o.topLo = .62; o.sleeve = .19; o.lo = .3; } // a crop top and shorts
+      else if (k < .55) { o.topLo = .3; o.sleeve = .19; o.lo = 2; o.pants = o.shirt; } // a sundress
+      else if (k < .75) { o.sleeve = .33; o.lo = .055; } // a tee and long trousers
+      else { o.sleeve = .19; o.lo = .27; } // a vest and a skirt
+    } else {
+      const k = r();
+      o.sleeve = k < .2 ? .19 : k < .8 ? .33 : .74;
+      if (r() < .35) o.lo = .055;
+    }
+    return o;
+  }
+  const folkHsh = (x, d) => { const s = Math.sin(x * 12.9898 + d * 78.233) * 43758.5453; return s - Math.floor(s); }; // as the builder's
+  // a closed path through corners [x, z], measured
+  function folkLoop(pts) {
+    const P = [], n = pts.length; let s = 0;
+    for (let k = 0; k < n; k++) {
+      const [x, z] = pts[k], [nx, nz] = pts[(k + 1) % n], l = Math.hypot(nx - x, nz - z);
+      P.push({ x, z, tx: (nx - x) / l, tz: (nz - z) / l, s, l }); s += l;
+    }
+    return { P, total: s };
+  }
+  function folkAt(rt, s, out) {
+    s = ((s % rt.total) + rt.total) % rt.total;
+    let k = 0; while (k < rt.P.length - 1 && rt.P[k + 1].s <= s) k++;
+    const p = rt.P[k], t = s - p.s;
+    out.x = p.x + p.tx * t; out.z = p.z + p.tz * t; out.tx = p.tx; out.tz = p.tz;
+    return out;
+  }
+  const folkRect = (x0, x1, d0, d1) => folkLoop([[x0, -d0], [x1, -d0], [x1, -d1], [x0, -d1]]);
+  // who is where: [kind, route or spot, ...]; made once per visit, before the models are in
+  function folkPlan() {
+    const r = rng(1602), out = [], keep = [.45, .7, 1, 1][quality] || 1; // fewer people at the lower qualities
+    const add = (o) => { if (r() < keep) out.push(o); };
+    // the pavements round each block, both ways round, each keeping to its right
+    BAY_COLS.forEach(([x0, x1]) => BAY_ROWS.forEach(([d0, d1], ri) => {
+      const rt = folkRect(x0 + 2.6, x1 - 2.6, d0 + 2.6, d1 - 2.6), end = ri === 0 || ri === BAY_ROWS.length - 1;
+      for (let k = 0, n = end ? 3 : 7; k < n; k++) add({ kind: 'walk', rt, s: r() * rt.total, dir: r() < .5 ? 1 : -1, v: 1.05 + r() * .4 });
+      const rt2 = folkRect(x0 + 3.4, x1 - 3.4, d0 + 3.4, d1 - 3.4);
+      for (let g = 0, ng = end ? 0 : 1 + Math.floor(r() * 2); g < ng; g++) { // two or three talking by a shop window
+        const s = r() * rt2.total, n = r() < .3 ? 3 : 2;
+        for (let k = 0; k < n; k++) add({ kind: 'stand', rt: rt2, s: s + (k - (n - 1) / 2) * .95, face: k ? -1 : 1, talk: true });
+      }
+    }));
+    // the promenade: strollers, joggers, and people on the benches (they look out to sea)
+    const prom = folkLoop([[-106.8, -(BAY_LAND.d0 + 3)], [-106.8, -(BAY_LAND.d1 - 3)], [-102.6, -(BAY_LAND.d1 - 3)], [-102.6, -(BAY_LAND.d0 + 3)]]);
+    for (let k = 0; k < 14; k++) add({ kind: 'walk', rt: prom, s: r() * prom.total, dir: 1, v: 1 + r() * .45 });
+    for (let k = 0; k < 4; k++) add({ kind: 'jog', rt: prom, s: r() * prom.total, dir: r() < .5 ? 1 : -1, v: 2.8 + r() * .6, beach: r() < .5 });
+    for (let d = BAY_LAND.d0 + 6; d < BAY_LAND.d1 - 4; d += 10) if (Math.round(d / 10) % 2 && r() < .55) {
+      add({ kind: 'sit', x: -104.9, z: -(d + 6) + (r() - .5) * .8, y: .21, yaw: -Math.PI / 2 }); // the clip sits a little behind its feet
+    }
+    // the beach: joggers by the water, people standing about and dancing, people on the loungers
+    const shore = folkLoop([[-146, -(BAY_LAND.d0 + 2)], [-146, -(BAY_LAND.d1 - 2)], [-143.5, -(BAY_LAND.d1 - 2)], [-143.5, -(BAY_LAND.d0 + 2)]]);
+    for (let k = 0; k < 4; k++) add({ kind: 'jog', rt: shore, s: r() * shore.total, dir: 1, v: 2.7 + r() * .7, beach: true });
+    for (let k = 0; k < 9; k++) {
+      let d = BAY_LAND.d0 + 8 + r() * (BAY_LAND.d1 - BAY_LAND.d0 - 16);
+      if ([30, 110, 190].some((t) => Math.abs(d - t) < 6)) d += 12;
+      const x = -136 + r() * 7, n = 1 + Math.floor(r() * 3), dance = r() < .3, a0 = r() * 6.28;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + i * 6.28 / n, px = x + Math.cos(a) * (n > 1 ? .75 : 0), pd = d + Math.sin(a) * (n > 1 ? .75 : 0);
+        add({ kind: dance ? 'dance' : 'stand', x: px, z: -pd, y: .05, yaw: Math.atan2(x - px, -d + pd) + (n > 1 ? 0 : r() * 6.28), talk: !dance && n > 1 && i === 0, beach: true });
+      }
+    }
+    for (let d = BAY_LAND.d0 + 10; d < BAY_LAND.d1 - 10; d += 7) {
+      if (Math.abs(d - 30) < 8 || Math.abs(d - 110) < 8 || Math.abs(d - 190) < 8) continue;
+      const x = -124 + (folkHsh(d, 7) - .5) * 4;
+      for (const s of [-1, 1]) if (r() < .3) add({ kind: 'sit', x: x + 1.25, z: -d - s * .9, y: -.06, yaw: -Math.PI / 2, beach: true });
+    }
+    return out;
+  }
+  // the models in: each planned person gets a clone of a body, a hairstyle, an outfit and a mixer
+  function folkSpawn() {
+    const B2 = ISL.bay, lib = FOLK.lib, r = rng(1603);
+    const mats = FOLK.mats || (FOLK.mats = [0, 1].map((she) => [0, 1].map((beach) => Array.from({ length: 9 }, () => folkMat(lib.bodies[she].map, folkOutfit(r, she, beach))))));
+    const clips = {}; for (const k in FOLK_CLIPS) clips[k] = lib.clips.find((c) => c.name === FOLK_CLIPS[k]);
+    for (const f of B2.folkPlan) {
+      const she = r() < .5 ? 1 : 0, body = lib.bodies[she], hk = Object.keys(body.geos), model = lib.clone(body.scene);
+      let mesh = null; model.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
+      mesh.geometry = body.geos[hk[Math.floor(r() * hk.length)]]; mesh.material = mats[she][f.beach ? 1 : 0][Math.floor(r() * 9)];
+      mesh.frustumCulled = false; // its bounds would be worked out from the bones every frame; the culling here is by hand
+      const o = new T.Group(); o.add(model); o.scale.setScalar(.94 + r() * .12); o.rotation.order = 'YXZ';
+      L.group.add(o);
+      const mixer = new T.AnimationMixer(model), acts = {};
+      for (const k in clips) if (clips[k]) acts[k] = mixer.clipAction(clips[k]);
+      acts.fall.setLoop(T.LoopOnce, 1); acts.fall.clampWhenFinished = true; acts.hit.setLoop(T.LoopOnce, 1);
+      const p = Object.assign({ o, mesh, mixer, acts, cur: '', st: 'ok', t: 0, dodge: 0, vy: 0, vx: 0, vz: 0, y: f.y || 0, yaw: f.yaw || 0, lat: 0, skip: 0 }, f);
+      if (p.rt) p.lat = p.kind === 'stand' ? 0 : (.35 + r() * .4) * (p.dir || 1);
+      p.home = p.kind; folkPlay(p, p.kind === 'stand' ? (p.talk ? 'talk' : 'idle') : p.kind, r() * 3);
+      B2.folk.push(p);
+    }
+  }
+  function folkPlay(p, k, t0) {
+    if (p.cur === k) return;
+    const a = p.acts[k]; if (!a) return;
+    a.reset(); a.timeScale = 1; if (t0 !== undefined) a.time = t0 % a.getClip().duration;
+    a.play(); if (p.cur && p.acts[p.cur]) a.crossFadeFrom(p.acts[p.cur], .25, false);
+    p.cur = k;
+  }
+  // the ground under a point: the pavements and the promenade are raised, the beach a little, the streets not
+  function folkGround(x, z) {
+    const d = -z;
+    if (x < -112) return .05;
+    if (x < BAY_LAND.x0) return .15;
+    for (const [a, b] of BAY_COLS) if (x > a && x < b) for (const [c, e] of BAY_ROWS) if (d > c && d < e) return .15;
+    return 0;
+  }
+  const _fp = { x: 0, z: 0, tx: 0, tz: 0 }, _ff = new T.Frustum(), _fm = new T.Matrix4(), _fs = new T.Sphere(new T.Vector3(), 1.4);
+  function folkUpdate(dt) {
+    const B2 = ISL.bay;
+    if (!B2.folkPlan) return;
+    if (!B2.folkMade) {
+      if (FOLK.failed) { B2.folkPlan = null; return; }
+      if (!FOLK.lib) { folkLib(); return; }
+      B2.folkMade = true; folkSpawn();
+    }
+    camera.updateMatrixWorld(); _ff.setFromProjectionMatrix(_fm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const hx = P.pos.x, hz = P.pos.z, hv = Math.hypot(P.vel.x, P.vel.z), cx = camera.position.x, cz = camera.position.z, playing = G.state === 'playing';
+    const shR = (GFX[quality].reach || 30) * .8, seeR = [65, 75, 95, 95][quality] ** 2 || 9025;
+    for (const p of B2.folk) {
+      const o = p.o;
+      p.t -= dt;
+      // ---- moving ----
+      if (p.st === 'down') { // flung: flies, lands, lies there, then gets up
+        if (p.vy !== 0 || o.position.y > p.gy + .01) {
+          p.vy -= 22 * dt; o.position.x += p.vx * dt; o.position.y += p.vy * dt; o.position.z += p.vz * dt;
+          if (o.position.y <= p.gy) { o.position.y = p.gy; p.vy = 0; p.vx *= .2; p.vz *= .2; }
+        }
+        if (p.t <= 0) { p.st = 'up'; p.t = .9; const a = p.acts.fall; a.paused = false; a.enabled = true; a.timeScale = -1.6; a.time = Math.min(1.35, a.getClip().duration); a.play(); } // the fall backwards: up
+      } else if (p.st === 'up') {
+        if (p.t <= 0) { p.st = p.rt ? 'back' : 'ok'; p.cur = 'fall'; folkPlay(p, p.rt ? 'walk' : p.kind === 'sit' ? 'sit' : 'idle'); if (!p.rt) { o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw; } }
+      } else if (p.rt) {
+        let v = 0;
+        if (p.st === 'flee') { v = 4.8; if (p.t <= 0) p.st = 'ok'; }
+        else if (p.st === 'back') v = 1.3;
+        else if (p.kind !== 'stand') v = p.v;
+        const hit = p.cur === 'hit' && p.t > 0; if (hit) v = 0;
+        // the hero in the way on foot: step aside to the left and wait a moment
+        folkAt(p.rt, p.s, _fp);
+        const dir = p.st === 'flee' ? p.fdir : (p.dir || 1), tx = _fp.tx * dir, tz = _fp.tz * dir;
+        if (p.kind !== 'stand' && p.st === 'ok' && !P.veh) {
+          const dx = hx - o.position.x, dz = hz - o.position.z, ahead = dx * tx + dz * tz, side = dx * tz - dz * tx;
+          if (ahead > -.3 && ahead < 1.6 && Math.abs(side) < .9 && Math.abs(P.pos.y - o.position.y) < 1.6) { p.dodge = Math.min(.8, p.dodge + dt * 3); v *= .35; }
+          else p.dodge = Math.max(0, p.dodge - dt);
+        }
+        if (p.st !== 'back') p.s += v * dt * dir;
+        folkAt(p.rt, p.s, _fp);
+        const off = p.lat - p.dodge * Math.sign(p.lat || 1), wx = _fp.x - _fp.tz * off, wz = _fp.z + _fp.tx * off;
+        if (p.st === 'back') { // walks back to its place on the way after a fall
+          const dx = wx - o.position.x, dz = wz - o.position.z, l = Math.hypot(dx, dz);
+          if (l < .3) p.st = 'ok';
+          else { o.position.x += dx / l * 1.3 * dt; o.position.z += dz / l * 1.3 * dt; o.rotation.y += wrapPi(Math.atan2(dx, dz) - o.rotation.y) * Math.min(1, dt * 8); }
+        } else {
+          o.position.x = wx; o.position.z = wz;
+          const want = p.kind === 'stand' ? Math.atan2(_fp.tx * p.face, _fp.tz * p.face) : Math.atan2(tx, tz);
+          o.rotation.y += wrapPi(want - o.rotation.y) * Math.min(1, dt * 8);
+        }
+        o.position.y = folkGround(o.position.x, o.position.z);
+        const k = p.st === 'flee' ? 'run' : p.st === 'back' ? 'walk' : p.kind === 'stand' ? (p.talk ? 'talk' : 'idle') : v < .5 ? 'idle' : p.kind;
+        if (!hit) folkPlay(p, k);
+        if (FOLK_PACE[k] && p.cur === k) p.acts[k].timeScale = clamp((k === 'run' ? 4.8 : k === 'walk' && p.st === 'back' ? 1.3 : v) / FOLK_PACE[k], .5, 1.6);
+      } else if (p.cur !== 'hit' || p.t <= 0) {
+        o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw;
+        if (p.st === 'flee') { if (p.t <= 0) p.st = 'ok'; }
+        folkPlay(p, p.kind === 'stand' ? (p.st === 'flee' ? 'idle' : p.talk ? 'talk' : 'idle') : p.kind);
+      }
+      // ---- the traffic, for anyone out on the road ----
+      if (o.position.y < .1 && p.st !== 'down' && p.st !== 'up') for (const c of B2.cars) {
+        if (c.spd < 3) continue;
+        const g = c.g, fx = Math.sin(g.rotation.y), fz = Math.cos(g.rotation.y), ex = o.position.x - g.position.x, ez = o.position.z - g.position.z;
+        if (Math.abs(ex * fz - ez * fx) < c.hw + .35 && Math.abs(ex * fx + ez * fz) < 2.6) { folkKnock(p, fx * c.spd, fz * c.spd, c.spd); c.spd *= .3; break; }
+      }
+      // ---- the hero ----
+      const dx = o.position.x - hx, dz = o.position.z - hz, dd = Math.hypot(dx, dz);
+      if (playing && p.st !== 'down' && p.st !== 'up' && dd < 14) {
+        if (P.veh) {
+          const reach = (P.veh.hw || 1) + .55;
+          if (dd < reach && hv > 3 && Math.abs(P.pos.y - o.position.y) < 1.8) folkKnock(p, P.vel.x, P.vel.z, hv);
+          else if (hv > 5 && dd < 11 && (P.vel.x * dx + P.vel.z * dz) / (hv * dd) > .55 && p.st !== 'flee') folkFlee(p, -dx, -dz);
+        } else if (dd < .5 && P.vel.y < -2 && P.pos.y > o.position.y + 1.2 && P.pos.y < o.position.y + 2.1) { // jumped on: a bounce
+          P.vel.y = 11; P.onGround = false; Snd.at(o.position.x, o.position.y + 1.7, o.position.z).boing();
+          folkHit(p);
+        } else if (dd < .55 && Math.abs(P.pos.y - o.position.y) < 1.5) { // walked into: the hero is pushed back
+          const k = (.55 - dd) / Math.max(dd, .05);
+          if (freeAt(P.pos.x - dx * k, P.pos.y, P.pos.z - dz * k)) { P.pos.x -= dx * k; P.pos.z -= dz * k; }
+        }
+      }
+      // ---- seen and played ----
+      const cd = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2;
+      _fs.center.set(o.position.x, o.position.y + .9, o.position.z);
+      o.visible = cd < seeR && _ff.intersectsSphere(_fs);
+      p.mesh.castShadow = o.visible && dd < shR;
+      if (!o.visible) continue;
+      p.skip = cd > 45 * 45 ? (p.skip + 1) % 3 : 0; // far ones step every third frame
+      if (!p.skip) p.mixer.update(cd > 45 * 45 ? dt * 3 : dt);
+    }
+  }
+  function folkFlee(p, ax, az) { // a car coming: run off along the way, away from it (standing or sitting, a start)
+    p.st = 'flee'; p.t = 2.5 + Math.random() * 1.5;
+    if (p.rt) { folkAt(p.rt, p.s, _fp); p.fdir = (_fp.tx * -ax + _fp.tz * -az) > 0 ? 1 : -1; }
+    else if (p.kind !== 'sit') folkHit(p);
+    if (Math.random() < .3) Snd.at(p.o.position.x, p.o.position.y + 1.6, p.o.position.z).screech();
+  }
+  function folkHit(p) { const a = p.acts.hit; a.reset(); a.play(); if (p.cur && p.acts[p.cur] && p.cur !== 'hit') a.crossFadeFrom(p.acts[p.cur], .1, false); p.cur = 'hit'; p.t = .9; if (p.rt) p.dodge = 1; }
+  function folkKnock(p, vx, vz, v) {
+    const o = p.o;
+    p.st = 'down'; p.t = 3.5 + Math.random() * 2;
+    p.vx = vx * .75; p.vz = vz * .75; p.vy = Math.min(9, 3 + v * .35);
+    p.gy = folkGround(o.position.x + p.vx * .8, o.position.z + p.vz * .8);
+    o.rotation.y = Math.atan2(-vx, -vz); // falls on its back, away from the car
+    const a = p.acts.fall; a.reset(); a.timeScale = 1.3; a.play(); if (p.cur && p.acts[p.cur]) a.crossFadeFrom(p.acts[p.cur], .1, false); p.cur = 'fall';
+    Snd.at(o.position.x, o.position.y + 1, o.position.z).grunt(); Snd.sfx.bump(); G.shake = Math.max(G.shake, .15);
+    ISL.bay.knocks = (ISL.bay.knocks || 0) + 1;
+    // the people nearby run
+    for (const q of ISL.bay.folk) if (q !== p && q.st === 'ok' && (q.o.position.x - o.position.x) ** 2 + (q.o.position.z - o.position.z) ** 2 < 15 * 15) folkFlee(q, o.position.x - q.o.position.x, o.position.z - q.o.position.z);
+  }
   // ================= boot =================
   function snapshot() { return { best: G.best }; }
   let booted = false;

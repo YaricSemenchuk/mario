@@ -295,6 +295,15 @@ the minigun's rattle), and under the water every sound is muffled.
   crosswalks and traffic lights; a glass skyline across the bay. The sky is a photo panorama, the walls, pavements, sand
   and asphalt are photo textures, the sea mirrors the sky. Any garage car can be driven there. One star so far: on the
   middle lifeguard tower
+  - traffic: cars drive loops round the blocks on the right, keep to their lanes and to the speed of the bends, stop at
+    the lights (every crossing runs its own cycle, staggered into a green wave) and behind whatever is in front of them,
+    the hero included; on foot a car at speed knocks the hero flying (no harm done), in a car the two bump
+  - people: walkers both ways round every block, people talking by the shop windows, strollers, joggers and people on
+    the benches along the promenade, and on the beach joggers by the water, people standing about and dancing, people
+    on the loungers. Two base bodies (three hairstyles for him, two for her) dressed by a shader in many outfits and skin
+    tones; they step aside for the hero on foot, run from a car coming at them, and a car (the hero's or the traffic)
+    knocks them flying: they lie a while, get up and walk back. Jumping on a head is a bounce. Fewer of them at the
+    lower graphics settings
 - Stars: 127 in the worlds and one for every level cleared, 141 in all. They come from folk and secrets: lost ones to bring
   home (froglets, camel calves, penguin chicks, gingerbread kids, little robots, baby turtles that swim under the water,
   little aliens follow the hero once found), eight red badges in every world, gardens, warehouses and a reef to clear of
@@ -567,3 +576,12 @@ rooms behind the windows come from the [Downtown City MegaKit](https://quaterniu
 Quaternius. All are [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Changes: the sky graded warmer and saved
 as a 2048 px WebP, the textures shrunk to 512 px WebP (the pavers and the sand made paler), the three rooms put side by
 side in one strip. The palms, buildings, ripples and neon signs are drawn by the game's code.
+
+The Neon Bay's people (`models/chars/folk_m.glb`, `folk_f.glb`, `folk_anims.glb`) are the two superhero bodies and five
+hairstyles of the [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) and twelve clips of
+the [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) (idle, walk, jog, sprint,
+talking, sitting, dance, a fall, a hit, pistol idle and shot, swim), both by Quaternius,
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/). Changes: the bodies simplified to about 1,900 triangles, the
+eyebrow and eye meshes dropped, the hairstyles simplified and added to each body on the head bone, every vertex given
+its height and distance from the middle at rest (which the game's shader dresses), only the colour textures kept
+(512 px WebP); the clips cut to the body bones (no fingers), resampled, meshopt compression.
