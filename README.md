@@ -289,7 +289,13 @@ the minigun's rattle), and under the water every sound is muffled.
       red badges. "🏁 Гонки" on the title goes straight to the garage
     - racing friends: a green pad beside each red one calls everyone in the room to a race on that track, each in the car
       they picked, on the grid under the start lights (with nobody to call, it opens the friends card)
-- Stars: 123 in the worlds and one for every level cleared, 137 in all. They come from folk and secrets: lost ones to bring
+- the Neon Bay (Неоновый залив): a seaside city at sunset, at human size. A beach with lifeguard towers and the ocean to
+  the west (the sun sets over the water), a promenade of palms, the ocean drive, and blocks of pastel Art Deco hotels and
+  shops with neon names, eyebrow ledges, round corner turrets and stepped towers, split by avenues and cross streets with
+  crosswalks and traffic lights; a glass skyline across the bay. The sky is a photo panorama, the walls, pavements, sand
+  and asphalt are photo textures, the sea mirrors the sky. Any garage car can be driven there. One star so far: on the
+  middle lifeguard tower
+- Stars: 127 in the worlds and one for every level cleared, 141 in all. They come from folk and secrets: lost ones to bring
   home (froglets, camel calves, penguin chicks, gingerbread kids, little robots, baby turtles that swim under the water,
   little aliens follow the hero once found), eight red badges in every world, gardens, warehouses and a reef to clear of
   enemies, ring races against the clock (on foot, on jet skis over the ramps, on moon rovers), treasure dug up with a
@@ -552,3 +558,12 @@ the material colours moved into vertex colours, heavy wheels simplified, texture
 | DeLorean | [DeLorean DMC-12](https://poly.pizza/m/1uZKezeldGG) | David Sirera | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Mazda RX-7 | [Mazda RX-7](https://poly.pizza/m/SnIoWlh7S2) | IvOfficial | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Cybertruck | [Cybertruck](https://poly.pizza/m/Jpar3f32mt) | Mobolaji | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+
+The Neon Bay's textures (`textures/city/`): the sky is [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky)
+by Greg Zaal; the asphalt, pavers, sand and stucco are [Asphalt 02](https://polyhaven.com/a/asphalt_02),
+[Concrete Pavers 02](https://polyhaven.com/a/concrete_pavers_02), [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) and
+[White Stucco 02](https://polyhaven.com/a/white_stucco_02) from [Poly Haven](https://polyhaven.com); the kerbstones and the
+rooms behind the windows come from the [Downtown City MegaKit](https://quaternius.itch.io/downtown-city-megakit) by
+Quaternius. All are [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Changes: the sky graded warmer and saved
+as a 2048 px WebP, the textures shrunk to 512 px WebP (the pavers and the sand made paler), the three rooms put side by
+side in one strip. The palms, buildings, ripples and neon signs are drawn by the game's code.

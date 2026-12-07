@@ -1196,6 +1196,12 @@ import * as THREE from 'three';
   // shadows stay still while he walks instead of crawling.
   const SUN_R = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN_OFF).normalize(), SUN_U = new T.Vector3().crossVectors(SUN_OFF, SUN_R).normalize();
   const SUN_D = SUN_OFF.clone().normalize();
+  // a world can set its own sun (`sunDir`, the offset from the hero to the light): a low evening sun casts long shadows
+  const SUN_OFF0 = SUN_OFF.clone();
+  function setSunDir(v) {
+    if (v) SUN_OFF.fromArray(v).setLength(SUN_OFF0.length()); else SUN_OFF.copy(SUN_OFF0);
+    SUN_R.crossVectors(new T.Vector3(0, 1, 0), SUN_OFF).normalize(); SUN_U.crossVectors(SUN_OFF, SUN_R).normalize(); SUN_D.copy(SUN_OFF).normalize();
+  }
   function sunAt(x, y, z) {
     const tex = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
     const r = Math.round((x * SUN_R.x + y * SUN_R.y + z * SUN_R.z) / tex) * tex, u = Math.round((x * SUN_U.x + y * SUN_U.y + z * SUN_U.z) / tex) * tex;
@@ -1205,6 +1211,19 @@ import * as THREE from 'three';
     sun.position.set(tx + SUN_OFF.x, ty + SUN_OFF.y, tz + SUN_OFF.z);
   }
 
+  // A world can bring a photo panorama for its sky (textures/<skyImg>.webp, an equirectangular picture): the gradient
+  // stands in until it arrives, then the sky and its light on shiny things are swapped (`skyRot` turns it about y).
+  function skyPhoto(def) {
+    const key = def.id + ':photo', c = skyCache[key];
+    if (c) return c.tex ? c : null;
+    skyCache[key] = {};
+    new T.TextureLoader().load('textures/' + def.skyImg + '.webp', (t) => {
+      t.colorSpace = T.SRGBColorSpace; t.mapping = T.EquirectangularReflectionMapping;
+      Object.assign(skyCache[key], { tex: t, env: pmrem.fromEquirectangular(t).texture });
+      if (L && L.def === def && !underCam) { scene.background = t; scene.environment = skyCache[key].env; }
+    });
+    return null;
+  }
   // ================= textures =================
   const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   function makeTex(size, draw) {
@@ -1462,6 +1481,7 @@ import * as THREE from 'three';
   // with an optional low sun, and stars in the dark skies. It also lights the scene as the environment map.
   const SKY_W = 512, SKY_H = 256, AHEAD_U = .25;
   function skyTex(def) {
+    if (def.skyImg) { const p = skyPhoto(def); if (p) return p; }
     const key = def.id;
     if (skyCache[key]) return skyCache[key];
     const c = document.createElement('canvas'); c.width = SKY_W; c.height = SKY_H;
@@ -1641,6 +1661,8 @@ import * as THREE from 'three';
     crag: { ground: 'crag', tree: 'round', tuft: [0x5fb04c, 0x4aa03e], litter: null, bush: [0x4bb143, 0x69cf52], under: [0x8d86a8, 0x7d7698], pipe: [0xff7a3a, 0xffd23f] },
     dirt: { ground: 'dirt', tree: 'round', tuft: null, litter: [0x9a8f7a, 0xb4a88e, 0x7f7666], bush: [0x7a9a4a, 0x8aaa52], under: [0x8a6446, 0x7a563a], pipe: [0x6fbf4a, 0xffd23f] },
     forest: { ground: 'forest', tree: 'pine', tuft: [0x2f6a2c, 0x3f7f36], litter: null, bush: [0x2f6a34, 0x3f8040], under: [0x5a4230, 0x4c3828], pipe: [0x7a4f2c, 0x9a6a3c] },
+    // the Neon Bay: a paved city, so nothing grows between the stones
+    city: { ground: 'stone', tree: 'palm', tuft: null, litter: null, bush: [0x3f9a4a, 0x57b25a], under: [0x8a7a6a, 0x7a6a5a], pipe: [0x2fc3d8, 0xff6fa8] },
   };
   // ---------- the Roblox world: bricks with studs on their tops, a green baseplate ----------
   // A tile of 8 × 8 studs covers 2 m (a stud a quarter metre across, as on Roblox, where a hero is five studs tall). The
@@ -7419,6 +7441,10 @@ import * as THREE from 'three';
     B.ground(46, 64, -66, -52, 0, 12);
     B.gate(59, -59, 0, 'world', 14, -Math.PI / 2, 8);
     B.sign(51, 0, -63.5, ['Город', 'титанов'], -Math.PI / 2);
+    // and the Neon Gate to the seaside city at sunset
+    B.ground(46, 64, -80, -66, 0, 12);
+    B.gate(59, -73, 0, 'world', 15, -Math.PI / 2, 8);
+    B.sign(51, 0, -77.5, ['Неоновый', 'залив'], -Math.PI / 2);
     { const car = rideModel('sport'); car.position.set(62, 0, 50.2); car.rotation.y = -Math.PI * .6; L.group.add(car); addSolid(60.6, 0, 48.8, 63.4, 1, 51.6, 'hard'); }
     { const t = new T.Mesh(GEO.beacon.target, MAT.char); t.position.set(62, 0, 22); t.rotation.y = -Math.PI / 2; t.castShadow = true; L.group.add(t); addSolid(61.7, .75, 21.1, 62.3, 2.4, 22.9, 'hard'); }
     for (const [x, d, s] of [[62.5, -8.5, .9], [62.5, 2.5, .8], [49, -9, .75]]) B.tree(x, 0, d, s);
@@ -9841,7 +9867,8 @@ import * as THREE from 'three';
     { n: 12, name: 'Дуэльная арена', need: 0, levels: [], col: 0xe0503a, hub: 'duels', where: 'Дуэльные врата на самом краю мыса, за Лесными.' },
     { n: 13, name: 'Мир Роблокс', need: 0, levels: [], col: 0xf5cd30, hub: 'roblox', where: 'Роблокс-врата в самом конце мыса, за Дуэльными.' },
     { n: 14, name: 'Автодром', need: 0, levels: [], col: 0xe8352a, hub: 'racing', where: 'Гоночные врата в самом конце мыса, за Роблокс-вратами.' },
-    { n: 15, name: 'Город титанов', need: 0, levels: [], col: 0x9a5cff, hub: 'titans', where: 'Врата титанов самые последние на мысу, за Гоночными.' },
+    { n: 15, name: 'Город титанов', need: 0, levels: [], col: 0x9a5cff, hub: 'titans', where: 'Врата титанов на мысу, за Гоночными.' },
+    { n: 16, name: 'Неоновый залив', need: 0, levels: [], col: 0xff4fa3, hub: 'bay', where: 'Неоновые врата самые последние на мысу, за Вратами титанов.' },
   ];
   const worldOf = (li) => WORLDS.findIndex((w) => w.levels.includes(li));
   const hubOfLevel = (li) => WORLDS[worldOf(li)].hub || 'island';
@@ -10060,6 +10087,14 @@ import * as THREE from 'three';
         { id: 'tt.fast', name: 'Быстрая победа', hint: 'Победи Каменного колосса быстрее чем за минуту.' },
         { id: 'tt.city', name: 'Город цел', hint: 'Победи Колосса так, чтобы уцелело не меньше 70% города: не ходи сквозь дома и уводи его на площадь.' },
       ] },
+    // the Neon Bay: a seaside city of pastel Art Deco hotels at sunset, with a photo sky and a low sun over the ocean
+    bay: { id: 'hub-bay', key: 'bay', name: 'Неоновый залив', to: 'В Неоновый залив', shop: 'Лавка кота Неона', col: 0xff4fa3, hub: true, seed: 1601, killY: -30,
+      music: 'island', theme: 'city', build: buildBay, scatter: 99, amb: 'sea', far: 520, cars: true, dive: true,
+      skyImg: 'city/sky', skyRot: -2.08, sunDir: [-26.6, 14, 9.7],
+      sky: [[0, '#6f8fd0'], [.55, '#f3c49a'], [1, '#ffdcae']], fog: [0xeac4a2, 170, 720], hemi: [0xffdcbc, 0x5a5578, .8], sun: 0xffb86e, sunI: 1.05, glow: [0xffb070, .5],
+      stars: [
+        { id: 'bay.tower', name: 'Вышка спасателей', hint: 'На пляже три вышки спасателей. На крыше средней лежит звезда.' },
+      ] },
   };
   // the Dark Forest's sky at night: stars and a pale moon
   const NIGHT_SKY = { id: 'hub-forest-night', seed: 1102, sky: [[0, '#04060e'], [.55, '#0b1224'], [1, '#1a2238']], stars: true, starN: 700,
@@ -10133,6 +10168,7 @@ import * as THREE from 'three';
     }
     const sky = skyTex(def);
     scene.background = sky.tex; scene.environment = sky.env; scene.environmentIntensity = def.lava !== undefined ? .35 : LIGHT_K.env; scene.backgroundIntensity = 1;
+    scene.backgroundRotation.set(0, def.skyRot || 0, 0); scene.environmentRotation.set(0, def.skyRot || 0, 0); setSunDir(def.sunDir);
     scene.fog = new T.Fog(def.fog[0], def.fog[1], def.fog[2]);
     if (camera.far !== (def.far || 240)) { camera.far = def.far || 240; camera.updateProjectionMatrix(); } // the sky world is seen from far off
     underCam = false; Snd.setUnder(false);
@@ -10158,6 +10194,7 @@ import * as THREE from 'three';
     crag: { weather: 'wisps', amb: 'wind', dust: 0xe4e0ee },
     dirt: { weather: 'pollen', amb: 'birds', dust: 0xd6c09a },
     forest: { weather: 'motes', amb: 'forest', dust: 0x9a8a66 },
+    city: { weather: null, amb: 'sea', dust: 0xd9cfc0 },
     // the Roblox world, and its baseplate's dust
     roblox: { weather: null, amb: 'birds', dust: 0xe4e6ea }, studs: { weather: null, amb: 'birds', dust: 0xe4e6ea },
   };
@@ -22573,6 +22610,493 @@ import * as THREE from 'three';
     if (gunScoped() || (P.veh && P.veh.car && !P.veh.car.open)) hero.root.visible = false;
     renderScene();
     hero.root.visible = heroVis;
+  }
+
+  // ================= the Neon Bay: a seaside city at sunset =================
+  // A human-sized district on an island. The ocean and the beach lie to the west (the sun sets over the water), then a
+  // promenade with palms, the ocean drive, and three columns of pastel Art Deco hotels and shops split by avenues (along d)
+  // and cross streets (along x); the bay and a far skyline to the east.
+  // Surfaces use small photo textures (textures/city/*.webp, CC0); everything static is merged per material into 32 m
+  // chunks, so a whole block of hotels costs a handful of draw calls.
+  const BAY_AVE = [[-98, -86], [-40, -28], [12, 24]]; // avenues [x0, x1]: the ocean drive, the middle one, the east one
+  const BAY_ST = [[0, 12], [76, 88], [152, 164], [228, 240]]; // cross streets [d0, d1]
+  const BAY_COLS = [[-86, -40], [-28, 12], [24, 64]], BAY_ROWS = [[-36, 0], [12, 76], [88, 152], [164, 228], [240, 252]];
+  const BAY_LAND = { x0: -98, x1: 64, d0: -36, d1: 252 };
+  const BAY_WALL = [0xf6b8c8, 0xa8e6cf, 0xffd3a5, 0xfbeaa4, 0xcdb9ef, 0xa9dcf3, 0xf5efe4, 0xffb09c, 0x93ddd6, 0xf7c9e3];
+  const BAY_TRIM = [0xfbf8f2, 0xfbf8f2, 0xfbf8f2, 0x2fa8a2, 0xff8c7a, 0x6fc6e8, 0xe56b9a];
+  const BAY_NEON = [0xff3d9a, 0x33f0ff, 0xb45cff, 0xff8a2a, 0x4dff9a, 0xffe14d];
+  const BAY_NAMES = ['PALMA', 'COSTA', 'CORAL', 'SUNSET', 'MARLIN', 'AZUR', 'NOVA', 'BRISA'];
+  const BAY = { tex: {}, mat: null, palms: null, win: null, sign: null };
+  function bayTex(n, srgb = true) {
+    if (BAY.tex[n]) return BAY.tex[n];
+    const t = new T.TextureLoader().load('textures/city/' + n + '.webp');
+    t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = maxAniso;
+    return (BAY.tex[n] = t);
+  }
+  function canvasTex(w, h, draw, repeat = true) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = maxAniso;
+    if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
+  }
+  // a palm frond seen from above: the rib along u, the leaflets fanning out to both edges and leaning to the tip
+  function frondTex() {
+    return canvasTex(256, 64, (g, w, h) => {
+      const r = rng(77); g.lineCap = 'round';
+      for (let i = 0; i < 44; i++) {
+        const x = 6 + i * 5.6, k = Math.sin(Math.PI * Math.min(1, x / w)), len = (h / 2 - 2) * (.55 + .45 * k);
+        for (const s of [-1, 1]) {
+          const sh = 70 + r() * 40 | 0;
+          g.strokeStyle = `rgb(${sh * .55 | 0}, ${sh + 40}, ${sh * .4 | 0})`; g.lineWidth = 3.2 - x / w * 1.4;
+          g.beginPath(); g.moveTo(x, h / 2); g.quadraticCurveTo(x + 6, h / 2 + s * len * .5, x + 16 + r() * 6, h / 2 + s * len); g.stroke();
+        }
+      }
+      g.strokeStyle = '#8a8a4a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w - 4, h / 2); g.stroke();
+    });
+  }
+  // palm bark: grey-brown with the rings of old leaf scars
+  function barkTex() {
+    return canvasTex(64, 128, (g, w, h) => {
+      const r = rng(78); g.fillStyle = '#9b9384'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) { const v = 100 + r() * 70 | 0; g.fillStyle = `rgba(${v}, ${v * .9 | 0}, ${v * .75 | 0}, .5)`; g.fillRect(r() * w, r() * h, 2, 1 + r() * 3); }
+      for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 4) { const o = Math.sin(x * .2 + y) * 2; g.fillStyle = 'rgba(60, 48, 36, .4)'; g.fillRect(x, y + o, 4, 2); g.fillStyle = 'rgba(210, 196, 170, .3)'; g.fillRect(x, y + o + 2, 4, 2); }
+    });
+  }
+  // neon hotel names: the left half holds them in rows (horizontal signs), the right half in columns of stacked letters
+  function signTex() {
+    return canvasTex(1024, 512, (g) => {
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      BAY_NAMES.forEach((n, i) => {
+        const col = '#' + new T.Color(BAY_NEON[i % BAY_NEON.length]).getHexString();
+        const glow = (fn) => { g.shadowColor = col; g.shadowBlur = 14; g.strokeStyle = col; g.lineWidth = 5; fn(true); g.shadowBlur = 6; g.fillStyle = '#fffaf4'; fn(false); };
+        g.font = 'italic bold 46px Georgia, "Times New Roman", serif';
+        glow((st) => (st ? g.strokeText(n, 256, i * 64 + 34) : g.fillText(n, 256, i * 64 + 34)));
+        g.font = 'bold 50px "Trebuchet MS", Arial, sans-serif';
+        const step = 512 / Math.max(6, n.length);
+        glow((st) => { for (let k = 0; k < n.length; k++) (st ? g.strokeText : g.fillText).call(g, n[k], 512 + i * 64 + 32, step * (k + .5) + 2); });
+      });
+    }, false);
+  }
+  // ripples for the ocean: a tileable height field of a few crossing waves, turned into a normal map
+  function waveTex() {
+    const n = 256, h = new Float32Array(n * n), W = [[3, 1, .5], [-2, 5, .3], [7, -3, .18], [1, 9, .12], [-11, 4, .08], [13, 11, .05], [-17, -6, .03]];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = 0; for (const [kx, ky, a] of W) v += a * Math.sin((kx * x + ky * y) / n * Math.PI * 2 + kx); h[y * n + x] = v; }
+    const c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'), im = g.createImageData(n, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const dx = h[y * n + (x + 1) % n] - h[y * n + (x + n - 1) % n], dy = h[((y + 1) % n) * n + x] - h[((y + n - 1) % n) * n + x];
+      const nx = -dx * 5, ny = -dy * 5, l = Math.hypot(nx, ny, 1), i = (y * n + x) * 4;
+      im.data[i] = (nx / l * .5 + .5) * 255; im.data[i + 1] = (ny / l * .5 + .5) * 255; im.data[i + 2] = (1 / l * .5 + .5) * 255; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.NoColorSpace; t.anisotropy = maxAniso;
+    return t;
+  }
+  // the two ripple layers drift against each other; the glass and the sea mirror the sky at full strength (the rest of
+  // the world takes the sky's light at the usual weaker LIGHT_K.env), so they pick up the sky once its photo arrives
+  function bayWaves() {
+    const t = performance.now() / 1000, M = BAY.mat, m = M.sea;
+    m.normalMap.offset.set(t * .011, t * .006); m.clearcoatNormalMap.offset.set(-t * .008, t * .012);
+    if (M.glass.envMap !== scene.environment) for (const k of ['glass', 'sea', 'tower']) {
+      M[k].envMap = scene.environment; M[k].envMapRotation.copy(scene.environmentRotation); M[k].needsUpdate = true;
+    }
+  }
+  function bayMats() {
+    if (BAY.mat) return BAY.mat;
+    const nrm = (n, s) => ({ normalMap: bayTex(n + '_n', false), normalScale: new T.Vector2(s, s) });
+    const sign = new T.MeshBasicMaterial({ map: signTex(), transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+    sign.color.setScalar(1.8);
+    BAY.mat = {
+      road: std(Object.assign({ map: bayTex('asphalt'), color: 0x8a8a90, roughness: .95 }, nrm('asphalt', .7))),
+      walk: std(Object.assign({ map: bayTex('pavers'), vertexColors: true, roughness: .9 }, nrm('pavers', .8))),
+      curb: std(Object.assign({ map: bayTex('kcurb'), roughness: .85 }, nrm('kcurb', .8))),
+      sand: std(Object.assign({ map: bayTex('sand'), color: 0xfff0dc, roughness: 1 }, nrm('sand', 1))),
+      wall: std(Object.assign({ map: bayTex('stucco'), vertexColors: true, roughness: .92 }, nrm('stucco', .5))),
+      trim: std({ vertexColors: true, roughness: .55 }),
+      metal: std({ vertexColors: true, roughness: .38, metalness: .6 }),
+      // glass: dark in front, the sky mirrored at a slant, the rooms behind it softly lit
+      glass: std({ map: bayTex('rooms'), vertexColors: true, color: 0x6a7688, roughness: .05, metalness: .15, emissive: 0xffdcb4, emissiveMap: bayTex('rooms'), emissiveIntensity: .55 }),
+      neon: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      sign,
+      bark: std({ map: barkTex(), roughness: .95 }),
+      frond: std({ map: frondTex(), alphaTest: .45, side: T.DoubleSide, roughness: .75 }),
+      mark: MAT.roadMark,
+      tower: std({ vertexColors: true, roughness: .12, metalness: .8 }),
+    };
+    BAY.mat.glass.envMapIntensity = 2.4;
+    const w1 = waveTex(), w2 = w1.clone(); w2.repeat.set(2.7, 2.7);
+    BAY.mat.sea = new T.MeshPhysicalMaterial({ color: 0x0d4558, roughness: .3, metalness: 0, normalMap: w1, normalScale: new T.Vector2(.45, .45),
+      clearcoat: 1, clearcoatRoughness: .03, clearcoatNormalMap: w2, clearcoatNormalScale: new T.Vector2(.3, .3), envMapIntensity: 1.15 });
+    return BAY.mat;
+  }
+  // a window: a unit box whose faces show one of the three rooms of the interiors strip
+  function bayWin(k) {
+    if (!BAY.win) BAY.win = [0, 1, 2].map((i) => {
+      const g = BOX.clone(), uv = g.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setX(j, (i + .08 + uv.getX(j) * .84) / 3);
+      return shared(g);
+    });
+    return BAY.win[k];
+  }
+  // a quad of the sign strip: a row (horizontal name) or a column (stacked letters) of the name `n`
+  function baySignGeo(n, vertical) {
+    const key = n + (vertical ? 'v' : 'h');
+    BAY.sign = BAY.sign || {};
+    if (BAY.sign[key]) return BAY.sign[key];
+    const g = new T.PlaneGeometry(1, 1), uv = g.attributes.uv;
+    for (let j = 0; j < uv.count; j++) {
+      const u = uv.getX(j), v = uv.getY(j);
+      if (vertical) uv.setXY(j, .5 + (n * 64 + 4 + u * 56) / 1024, v);
+      else uv.setXY(j, u * .5, 1 - (n * 64 + 64 - v * 64) / 512);
+    }
+    return (BAY.sign[key] = shared(g));
+  }
+  // a palm: a leaning, slightly curved trunk with bark, a tuft of old leaf boots and 13 drooping fronds (alpha cards)
+  function bayPalmGeo(seed) {
+    const r = rng(seed), h = 6.5 + r() * 4.5, lean = .1 + r() * .22;
+    const P = [], N = [], U = [], I = [];
+    const push = (x, y, z, u, v) => { P.push(x, y, z); U.push(u, v); return P.length / 3 - 1; };
+    const segs = 12, ring = 8;
+    const spine = (t) => [lean * h * t * t, h * t];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs, [sx, sy] = spine(t), rad = .2 + .09 * (1 - t) + .16 * Math.pow(1 - t, 8);
+      for (let j = 0; j <= ring; j++) { const a = j / ring * Math.PI * 2; push(sx + Math.cos(a) * rad, sy, Math.sin(a) * rad, j / ring * 2, sy / 1.2); }
+    }
+    for (let i = 0; i < segs; i++) for (let j = 0; j < ring; j++) {
+      const a = i * (ring + 1) + j, b = a + ring + 1; I.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    const trunk = new T.BufferGeometry();
+    trunk.setAttribute('position', new T.Float32BufferAttribute(P, 3)); trunk.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+    trunk.setIndex(I); trunk.computeVertexNormals();
+    const [tx, ty] = spine(1), FP = [], FU = [], FI = [];
+    const n = 13, S = 7;
+    for (let f = 0; f < n; f++) {
+      const az = f / n * Math.PI * 2 + (r() - .5) * .4, len = 3 + r() * 1.4, e0 = .55 + r() * .5, droop = 1.6 + r() * .8;
+      const ca = Math.cos(az), sa = Math.sin(az), base = FP.length / 3;
+      let x = tx, y = ty, z = 0;
+      for (let k = 0; k <= S; k++) {
+        const u = k / S, e = e0 - droop * u * u, w = .5 * Math.pow(Math.sin(Math.PI * Math.min(1, .15 + u * .9)), .7), fold = w * .35;
+        if (k) { const st = len / S; x += Math.cos(e) * ca * st; z += Math.cos(e) * sa * st; y += Math.sin(e) * st; }
+        FP.push(x - sa * w, y + fold, z + ca * w, x, y, z, x + sa * w, y + fold, z - ca * w);
+        FU.push(u, 1, u, .5, u, 0);
+      }
+      for (let k = 0; k < S; k++) {
+        const a = base + k * 3, b = a + 3;
+        FI.push(a, a + 1, b, a + 1, b + 1, b, a + 1, a + 2, b + 1, a + 2, b + 2, b + 1);
+      }
+    }
+    const fronds = new T.BufferGeometry();
+    fronds.setAttribute('position', new T.Float32BufferAttribute(FP, 3)); fronds.setAttribute('uv', new T.Float32BufferAttribute(FU, 2));
+    fronds.setIndex(FI); fronds.computeVertexNormals();
+    return { trunk: shared(trunk), fronds: shared(fronds), top: [tx, ty], h };
+  }
+  function buildBay(B) {
+    const MT = bayMats(), R = B.R, mg = {};
+    if (!BAY.palms) BAY.palms = [11, 12, 13, 14].map(bayPalmGeo);
+    const put = (key, geo, col, m) => (mg[key] || (mg[key] = new ChunkMerger(true))).add(geo, col, m);
+    // a box from its extents (d is depth, z = -d), its texture tiled every `tile` metres
+    const box = (key, x0, x1, y0, y1, d0, d1, col = 0xffffff, tile = 3) => {
+      const g = boxGeo(x1 - x0, y1 - y0, d1 - d0, tile); put(key, g, col, M4((x0 + x1) / 2, (y0 + y1) / 2, -(d0 + d1) / 2)); g.dispose();
+    };
+    const cube = (key, x, y, d, sx, sy, sz, col, ry = 0) => put(key, BOX, col, M4(x, y, -d, sx, sy, sz, 0, ry, 0));
+    const flat = (key, x0, x1, d0, d1, y, col = 0xffffff, tile = 6) => {
+      const g = new T.PlaneGeometry(x1 - x0, d1 - d0); g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / tile, uv.getY(i) * (d1 - d0) / tile);
+      put(key, g, col, M4((x0 + x1) / 2, y, -(d0 + d1) / 2)); g.dispose();
+    };
+    const QUAD = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), CYL24 = new T.CylinderGeometry(1, 1, 1, 28);
+    const CYL24G = CYL24.clone(); { const uv = CYL24G.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setX(j, uv.getX(j) / 3); }
+    const mark = (x0, x1, d0, d1, col = 0xf2f0ea) => put('mark', QUAD, col, M4((x0 + x1) / 2, .025, -(d0 + d1) / 2, x1 - x0, 1, d1 - d0));
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    const hsh = (x, d) => { const s = Math.sin(x * 12.9898 + d * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+    // ---- the lobby at the south end: the warp home and the start ----
+    B.start(-70, .15, -24); B.warp('island', -70, -32, .15, Math.PI);
+    L.modeSpot = { x: -70, y: .15, z: 24, face: 0 }; L.modeHint = 'Неоновый залив: город у океана на закате';
+
+    // ---- ground: asphalt over the island in 32 m tiles, a raised paved block with kerbs between the streets ----
+    addSolid(BAY_LAND.x0, -6, -BAY_LAND.d1, BAY_LAND.x1, 0, -BAY_LAND.d0, 'ground', { surf: 'stone' });
+    for (let x = BAY_LAND.x0; x < BAY_LAND.x1; x += 32) for (let d = BAY_LAND.d0; d < BAY_LAND.d1; d += 32)
+      flat('road', x, Math.min(x + 32, BAY_LAND.x1), d, Math.min(d + 32, BAY_LAND.d1), 0, 0xffffff, 7);
+    box('curb', BAY_LAND.x0, BAY_LAND.x1, -6, 0, BAY_LAND.d0 - .01, BAY_LAND.d0, 0xffffff, 2); // the sea walls
+    box('curb', BAY_LAND.x0, BAY_LAND.x1, -6, 0, BAY_LAND.d1, BAY_LAND.d1 + .01, 0xffffff, 2);
+    box('curb', BAY_LAND.x1, BAY_LAND.x1 + .01, -6, 0, BAY_LAND.d0, BAY_LAND.d1, 0xffffff, 2);
+    const slab = (x0, x1, d0, d1, tint = 0xffffff) => {
+      box('walk', x0, x1, -.2, .15, d0, d1, tint, 2.4);
+      addSolid(x0, 0, -d1, x1, .15, -d0, 'ground', { surf: 'stone' });
+      const k = .3; // kerbstones along the edges
+      box('curb', x0 - .02, x1 + .02, -.2, .17, d0 - .02, d0 + k, 0xffffff, 1.5); box('curb', x0 - .02, x1 + .02, -.2, .17, d1 - k, d1 + .02, 0xffffff, 1.5);
+      box('curb', x0 - .02, x0 + k, -.2, .17, d0, d1, 0xffffff, 1.5); box('curb', x1 - k, x1 + .02, -.2, .17, d0, d1, 0xffffff, 1.5);
+    };
+    // ---- the beach, the promenade and the ocean ----
+    const SEA_Y = -.35;
+    box('sand', -150, BAY_LAND.x0, -6, .05, BAY_LAND.d0, BAY_LAND.d1, 0xffffff, 5);
+    addSolid(-150, -6, -BAY_LAND.d1, BAY_LAND.x0, .05, -BAY_LAND.d0, 'ground', { surf: 'sand' });
+    slab(-112, BAY_LAND.x0 + .01, BAY_LAND.d0, BAY_LAND.d1, 0xf3e6d6);
+    { // the wet sand sloping under the waves, the shelf and the deep floor
+      const g = new T.PlaneGeometry(26, BAY_LAND.d1 - BAY_LAND.d0 + 80, 1, 1); g.rotateX(-Math.PI / 2);
+      const p = g.attributes.position, uv = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) { if (p.getX(i) < 0) p.setY(i, -2.2); uv.setXY(i, uv.getX(i) * 26 / 5, uv.getY(i) * (BAY_LAND.d1 - BAY_LAND.d0 + 80) / 5); }
+      g.computeVertexNormals(); put('sand', g, 0xd9c6a8, M4(-163, .04, -(BAY_LAND.d0 + BAY_LAND.d1) / 2)); g.dispose();
+      addSolid(-176, -6, -BAY_LAND.d1 - 40, -150, -1.1, -BAY_LAND.d0 + 40, 'ground', { surf: 'sand' });
+      box('sand', -480, -176, -12, -2.2, BAY_LAND.d0 - 260, BAY_LAND.d1 + 260, 0xb8a888, 8);
+      addSolid(-480, -12, -BAY_LAND.d1 - 260, -176, -2.2, -BAY_LAND.d0 + 260, 'ground', { surf: 'sand' });
+    }
+    const ocean = (x0, x1, d0, d1) => {
+      const g = new T.PlaneGeometry(x1 - x0, d1 - d0); g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / 26, uv.getY(i) * (d1 - d0) / 26);
+      const m = new T.Mesh(g, MT.sea); m.position.set((x0 + x1) / 2, SEA_Y, -(d0 + d1) / 2); m.receiveShadow = true; m.onBeforeRender = bayWaves;
+      L.group.add(m);
+      L.waters.push({ x0, x1, z0: -d1, z1: -d0, y: SEA_Y, splash: LIQUID.sea, steam: false, deep: true });
+    };
+    ocean(-640, -150, BAY_LAND.d0 - 400, BAY_LAND.d1 + 400); ocean(-150, 560, BAY_LAND.d1, BAY_LAND.d1 + 400);
+    ocean(-150, 560, BAY_LAND.d0 - 400, BAY_LAND.d0); ocean(BAY_LAND.x1, 560, BAY_LAND.d0, BAY_LAND.d1);
+    box('sand', -150, 420, -14, -6, BAY_LAND.d1, BAY_LAND.d1 + 300, 0x8a8070, 10);
+    box('sand', -150, 420, -14, -6, BAY_LAND.d0 - 300, BAY_LAND.d0, 0x8a8070, 10);
+    box('sand', BAY_LAND.x1, 420, -14, -6, BAY_LAND.d0, BAY_LAND.d1, 0x8a8070, 10);
+    addSolid(-150, -14, -BAY_LAND.d1 - 300, 420, -6, -BAY_LAND.d1, 'ground', { surf: 'sand' });
+    addSolid(-150, -14, -BAY_LAND.d0, 420, -6, -BAY_LAND.d0 + 300, 'ground', { surf: 'sand' });
+    addSolid(BAY_LAND.x1, -14, -BAY_LAND.d1, 420, -6, -BAY_LAND.d0, 'ground', { surf: 'sand' });
+
+    // ---- street furniture ----
+    const palm = (x, y, d, s = 1) => {
+      const v = BAY.palms[Math.floor(hsh(x, d) * 4)], yaw = hsh(d, x) * 6.283, k = s * (.9 + hsh(x + 1, d) * .25);
+      const m = M4(x, y, -d, k, k, k, 0, yaw, 0);
+      put('bark', v.trunk, 0xffffff, m); put('frond', v.fronds, 0xffffff, m);
+      const [tx, ty] = v.top, c = Math.cos(yaw), sn = Math.sin(yaw);
+      for (let i = 0; i < 3; i++) { const a = i * 2.1; put('trim', SPH, 0x6b4a22, M4(x + (tx * c + Math.cos(a) * .22) * k, y + (ty - .35) * k, -d + (-tx * sn + Math.sin(a) * .22) * k, .17 * k, .2 * k, .17 * k)); }
+      addSolid(x - .3, y, -d - .3, x + .3, y + v.h * k, -d + .3, 'hard');
+    };
+    const lamp = (x, d, y = .15) => { // an Art Deco street lamp: fluted post, a ring and a glowing globe
+      put('metal', CYL, 0x1f3b3a, M4(x, y + .3, -d, .2, .6, .2)); put('metal', CYL, 0x23403f, M4(x, y + 2.6, -d, .075, 4.6, .075));
+      put('metal', CYL, 0x1f3b3a, M4(x, y + 4.9, -d, .22, .12, .22)); put('neon', SPH, 0xfff0c0, M4(x, y + 5.25, -d, .3, .36, .3));
+      put('metal', CONE, 0x1f3b3a, M4(x, y + 5.72, -d, .2, .22, .2));
+      addSolid(x - .15, y, -d - .15, x + .15, y + 5, -d + .15, 'hard');
+    };
+    const signal = (x, d, dir) => { // a traffic light on a mast arm reaching over the road; `dir` is the arm's direction [dx, dd]
+      put('metal', CYL, 0x2a2d33, M4(x, 3.3, -d, .13, 6.6, .13));
+      const L2 = 5.5, ax = x + dir[0] * L2 / 2, ad = d + dir[1] * L2 / 2;
+      put('metal', BOX, 0x2a2d33, M4(ax, 6.3, -ad, dir[0] ? L2 : .12, .12, dir[1] ? L2 : .12));
+      for (const t of [.55, 1]) {
+        const hx = x + dir[0] * L2 * t, hd = d + dir[1] * L2 * t;
+        put('trim', BOX, 0x3a3a2a, M4(hx, 5.6, -hd, .4, 1.15, .4));
+        [[0xff3a2a, .35], [0xffc23a, 0], [0x3aff6a, -.35]].forEach(([c, oy], i) => put('neon', BOX, i === 2 ? c : (c & 0x3f3f3f) | 0x101010, M4(hx, 5.6 + oy, -hd, .42, .22, .42)));
+      }
+      addSolid(x - .15, 0, -d - .15, x + .15, 6.6, -d + .15, 'hard');
+    };
+    const bench = (x, d, ry) => { put('trim', BOX, 0x8a5a3a, M4(x, .62, -d, 1.8, .08, .5, 0, ry, 0)); put('metal', BOX, 0x2a3a3a, M4(x, .38, -d, 1.7, .46, .08, 0, ry, 0)); };
+
+    // ---- Art Deco buildings ----
+    const G = 4.6, F = 3.3;
+    // one building on the lot [x0, x1] × [d0, d1]; `face` is the side of its entrance ('w', 'e', 's', 'n'), `open` the
+    // sides that look to a street (they get shop windows); `fl` floors above the tall ground floor
+    const building = (x0, x1, d0, d1, o) => {
+      const H = G + o.fl * F, wall = o.wall, trim = o.trim, neon = o.neon;
+      box('wall', x0, x1, 0, H, d0, d1, wall, 3.2);
+      addSolid(x0, 0, -d1, x1, H, -d0, 'hard');
+      const sides = {
+        w: { a0: d0, a1: d1, at: (u, out) => [x0 - out, u], ry: -Math.PI / 2, tr: Math.PI },
+        e: { a0: d0, a1: d1, at: (u, out) => [x1 + out, u], ry: Math.PI / 2, tr: Math.PI },
+        s: { a0: x0, a1: x1, at: (u, out) => [u, d0 - out], ry: 0, tr: Math.PI / 2 },
+        n: { a0: x0, a1: x1, at: (u, out) => [u, d1 + out], ry: Math.PI, tr: Math.PI / 2 },
+      };
+      // a box on a facade: [u0, u1] along it, [y0, y1] up, [o0, o1] out from the wall
+      const fbox = (s, key, u0, u1, y0, y1, o0, o1, col, tile) => {
+        const S = sides[s], [ax, ad] = S.at(u0, o0), [bx, bd] = S.at(u1, o1);
+        if (tile) box(key, Math.min(ax, bx), Math.max(ax, bx), y0, y1, Math.min(ad, bd), Math.max(ad, bd), col, tile);
+        else put(key, key === 'glass' ? bayWin(o.room) : BOX, col, M4((ax + bx) / 2, (y0 + y1) / 2, -(ad + bd) / 2, Math.abs(bx - ax) || .01, y1 - y0, Math.abs(bd - ad) || .01));
+      };
+      const finW = 1.2;
+      for (const s of ['w', 'e', 's', 'n']) {
+        const S = sides[s], len = S.a1 - S.a0, mid = (S.a0 + S.a1) / 2, front = s === o.face, street = o.open.includes(s);
+        // the ground floor: shop windows between pilasters on the street sides, a plain base elsewhere
+        fbox(s, 'trim', S.a0, S.a1, 0, .5, 0, .08, trim);
+        if (street) {
+          const bays = Math.max(1, Math.round(len / 4.2)), bw = len / bays;
+          for (let i = 0; i < bays; i++) {
+            const u0 = S.a0 + i * bw;
+            fbox(s, 'glass', u0 + .35, u0 + bw - .35, .5, G - .7, -.04, .02, front && i === bays >> 1 ? 0x9a8a80 : 0xd8d0c8);
+            fbox(s, 'trim', u0 - .2, u0 + .35, 0, G - .3, 0, .14, wall);
+          }
+          // the canopy over the pavement with a neon tube under its lip
+          fbox(s, 'trim', S.a0 + .4, S.a1 - .4, G - .55, G - .3, 0, front ? 2 : 1.2, trim);
+          fbox(s, 'neon', S.a0 + .5, S.a1 - .5, G - .62, G - .56, front ? 1.9 : 1.1, front ? 1.98 : 1.18, neon);
+        }
+        // floors: windows, a sill band and an eyebrow ledge over them (the classic shade of a Miami Beach hotel)
+        const nw = Math.max(1, Math.floor((len - 1.4) / 3.1)), ws = (len - 1.4) / nw;
+        for (let f = 0; f < o.fl; f++) {
+          const y = G + f * F;
+          for (let i = 0; i < nw; i++) {
+            const u = S.a0 + .7 + ws * (i + .5);
+            if (front && Math.abs(u - mid) < finW + .9) continue;
+            const tint = .72 + hsh(u + f, x0 + d0) * .28;
+            fbox(s, 'glass', u - .85, u + .85, y + .95, y + 2.55, -.04, .03, new T.Color(tint, tint * .97, tint * .93).getHex());
+          }
+          fbox(s, 'trim', S.a0 + .1, S.a1 - .1, y + .78, y + .92, 0, .1, trim);
+          if (o.balc && front) { // a continuous balcony along the front, like the deck of an ocean liner
+            fbox(s, 'trim', S.a0 + .7, S.a1 - .7, y - .05, y + .12, 0, 1.3, trim); fbox(s, 'wall', S.a0 + .7, S.a1 - .7, y + .12, y + .95, 1.18, 1.3, wall, 3.2);
+            fbox(s, 'trim', S.a0 + .65, S.a1 - .65, y + .95, y + 1.05, 1.12, 1.36, trim);
+          } else if (o.brow) fbox(s, 'trim', S.a0 + .2, S.a1 - .2, y + 2.62, y + 2.76, 0, .62, trim);
+        }
+        // the cornice and the parapet
+        fbox(s, 'trim', S.a0 - .1, S.a1 + .1, H - .2, H + .25, 0, .3, trim);
+        fbox(s, 'wall', S.a0, S.a1, H + .25, H + 1.1, -.3, 0, wall, 3.2);
+        fbox(s, 'trim', S.a0 - .05, S.a1 + .05, H + 1.1, H + 1.22, -.32, .04, trim);
+        if (front) {
+          // corner pilasters, a fin with the hotel's name in stacked neon letters, a stepped tower over the entrance
+          fbox(s, 'trim', S.a0, S.a0 + .6, .5, H + 1.6, 0, .22, trim); fbox(s, 'trim', S.a1 - .6, S.a1, .5, H + 1.6, 0, .22, trim);
+          const tw = Math.min(9, len * .38), top = H + 1.1;
+          [[tw, 2.6], [tw * .66, 1.8], [tw * .34, 1.4]].reduce((y, [w, h], i) => {
+            fbox(s, 'wall', mid - w / 2, mid + w / 2, y, y + h, -2.4 + i * .5, .25, wall, 3.2);
+            fbox(s, 'trim', mid - w / 2 - .08, mid + w / 2 + .08, y + h - .16, y + h, -2.45 + i * .5, .33, trim);
+            fbox(s, 'neon', mid - w / 2, mid + w / 2, y + h - .24, y + h - .18, .33, .38, neon);
+            return y + h;
+          }, top);
+          const fy0 = G + .3, fy1 = top + 3.5;
+          fbox(s, 'trim', mid - .28, mid + .28, fy0, fy1, 0, 1.5, trim);
+          for (const side of [-1, 1]) {
+            const sh = Math.min(fy1 - fy0 - .6, 12), [sx, sd] = S.at(mid + side * .3, .8), m = M4(sx, fy1 - .3 - sh / 2, -sd, 1.3, sh, 1, 0, S.tr + (side > 0 ? 0 : Math.PI), 0);
+            put('sign', baySignGeo(o.name, true), 0xffffff, m);
+          }
+          // the name again over the entrance, along the canopy
+          const [nx, nd] = S.at(mid, 2.02), wN = Math.min(len * .5, 7);
+          put('sign', baySignGeo(o.name, false), 0xffffff, M4(nx, G - .25 + wN / 16, -nd, wN, wN / 8, 1, 0, S.ry, 0));
+        }
+      }
+      // a round corner turret in bands of glass and stucco, with eyebrow rings and a neon crown (Streamline Moderne)
+      if (o.corner) {
+        const [cx, cd] = o.corner, rr = 2.7, top = H + 2.4, cyl = (key, r, y0, y1, col) => put(key, key === 'glass' ? CYL24G : CYL24, col, M4(cx, (y0 + y1) / 2, -cd, r, y1 - y0, r));
+        cyl('wall', rr, 0, top, wall);
+        cyl('glass', rr + .03, .5, G - .7, 0xc0c8d0);
+        for (let f = 0; f < o.fl; f++) { const y = G + f * F; cyl('glass', rr + .03, y + .95, y + 2.55, 0xa8b4c4); cyl('trim', rr + .55, y + 2.62, y + 2.76, trim); }
+        cyl('trim', rr + .2, top, top + .25, trim); cyl('neon', rr + .22, top - .3, top - .22, neon);
+        cyl('wall', rr * .62, top + .25, top + 1.6, wall); cyl('trim', rr * .66, top + 1.6, top + 1.8, trim);
+        put('trim', CONE, trim, M4(cx, top + 3.3, -cd, .5, 3, .5)); put('neon', SPH, neon, M4(cx, top + 4.9, -cd, .25, .25, .25));
+        addSolid(cx - rr, 0, -cd - rr, cx + rr, top, -cd + rr, 'hard');
+      }
+      // up on the roof: air conditioners and a water tank
+      const n = 1 + Math.floor(hsh(x0, d1) * 3);
+      for (let i = 0; i < n; i++) {
+        const rx = x0 + 2 + hsh(x0 + i, d0) * (x1 - x0 - 4), rd = d0 + 2 + hsh(d0 + i, x1) * (d1 - d0 - 4);
+        cube('metal', rx, H + .55, rd, 1.4, 1.1, 1, 0xc8ccd0);
+      }
+      if (o.fl > 3 && hsh(x1, d0) < .5) { put('metal', CYL, 0x9aa2aa, M4(x0 + 3, H + 2.4, -(d0 + 3), 1.2, 2.2, 1.2)); for (const a of [0, 1.6, 3.2, 4.8]) put('metal', CYL, 0x5a6066, M4(x0 + 3 + Math.cos(a) * 1, H + .65, -(d0 + 3) + Math.sin(a) * 1, .07, 1.3, .07)); }
+    };
+
+    // ---- the blocks: pavement around, lots of buildings inside ----
+    let nameI = 0;
+    BAY_COLS.forEach(([cx0, cx1], ci) => BAY_ROWS.forEach(([rd0, rd1], ri) => {
+      slab(cx0, cx1, rd0, rd1);
+      const end = ri === 0 || ri === BAY_ROWS.length - 1;
+      // trees and lamps along the kerbs, clear of the corners
+      const kerb = (x0, d0, x1, d1) => {
+        const len = Math.hypot(x1 - x0, d1 - d0), n = Math.floor((len - 10) / 11);
+        for (let i = 0; i <= n; i++) {
+          const t = (5 + i * (len - 10) / Math.max(1, n)) / len, x = lerp(x0, x1, t), d = lerp(d0, d1, t);
+          if (i % 2) lamp(x, d); else palm(x, .15, d);
+        }
+      };
+      kerb(cx0 + 1.3, rd0 + 1.3, cx0 + 1.3, rd1 - 1.3); kerb(cx1 - 1.3, rd0 + 1.3, cx1 - 1.3, rd1 - 1.3);
+      if (!end || ri === 0) kerb(cx0 + 6, rd1 - 1.3, cx1 - 6, rd1 - 1.3);
+      if (!end || ri === BAY_ROWS.length - 1) kerb(cx0 + 6, rd0 + 1.3, cx1 - 6, rd0 + 1.3);
+      if (end) { // the plazas at the ends of the island: palms in a row and benches
+        for (let x = cx0 + 8; x < cx1 - 6; x += 9) { palm(x, .15, (rd0 + rd1) / 2 + (hsh(x, rd0) - .5) * 4); bench(x + 4, (rd0 + rd1) / 2, 0); }
+        return;
+      }
+      // lots: two rows back to back (facing the avenues west and east), split along d
+      const ix0 = cx0 + 4, ix1 = cx1 - 4, id0 = rd0 + 4, id1 = rd1 - 4;
+      const split = ci === 0 ? ix0 + 22 : (ix0 + ix1) / 2;
+      for (const [lx0, lx1, face] of [[ix0, split, 'w'], [split, ix1, 'e']]) {
+        let d = id0;
+        while (d < id1 - 4) {
+          let len = 12 + Math.floor(R() * 4) * 3;
+          if (id1 - d - len < 10) len = id1 - d;
+          const open = [face]; if (d === id0) open.push('s'); if (d + len >= id1) open.push('n');
+          const oceanFront = ci === 0 && face === 'w', corner = open.length > 1 ? [face === 'w' ? lx0 : lx1, open.includes('s') ? d : d + len] : null;
+          if (!oceanFront && R() < .14) { // a little square with palms instead of a building
+            palm(lx0 + (lx1 - lx0) * .3, .15, d + len * .35); palm(lx0 + (lx1 - lx0) * .65, .15, d + len * .7); bench((lx0 + lx1) / 2, d + len / 2, Math.PI / 2);
+          } else {
+            const fl = oceanFront ? 3 + Math.floor(R() * 5) : len >= 15 && R() < .16 ? 8 + Math.floor(R() * 6) : 1 + Math.floor(R() * 4);
+            building(lx0, lx1, d, d + len, {
+              fl, face, open, wall: pick(BAY_WALL), trim: pick(BAY_TRIM), neon: pick(BAY_NEON), brow: R() < .75,
+              balc: oceanFront && R() < .4, corner: corner && fl >= 2 && R() < .55 ? corner : null,
+              name: nameI++ % BAY_NAMES.length, room: Math.floor(R() * 3),
+            });
+          }
+          d += len;
+        }
+      }
+    }));
+    // ---- the promenade: two rows of palms, lamps and benches along the beach ----
+    for (let d = BAY_LAND.d0 + 6; d < BAY_LAND.d1 - 4; d += 10) {
+      palm(-109, .15, d + (hsh(d, 1) - .5) * 2); palm(-100.8, .15, d + 5);
+      if (Math.round(d / 10) % 2) { lamp(-104.5, d + 2.5); bench(-104.5, d + 6, Math.PI / 2); }
+    }
+    // ---- the beach: lifeguard towers in pastel colours, umbrellas and loungers ----
+    const tower = (x, d, col) => {
+      for (const [ox, od] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) put('trim', BOX, 0xf3efe6, M4(x + ox, 1.2, -d - od, .18, 2.4, .18));
+      box('trim', x - 1.6, x + 1.6, 2.4, 2.6, d - 1.6, d + 1.6, 0xf3efe6);
+      box('trim', x - 1.3, x + 1.3, 2.6, 4.6, d - 1.3, d + 1.3, col);
+      for (const y of [3.1, 3.7]) box('trim', x - 1.32, x + 1.32, y, y + .22, d - 1.32, d + 1.32, 0xfbf8f2);
+      put('trim', CONE, 0xfbf8f2, M4(x, 5.3, -d, 2.2, 1.4, 2.2, 0, Math.PI / 4, 0));
+      put('trim', BOX, 0xf3efe6, M4(x + 2.6, 1.3, -d, 3.6, .12, 1, 0, 0, -.62));
+      put('neon', BOX, 0xff4a3a, M4(x - 1.31, 4.2, -d, .02, .3, .6));
+      addSolid(x - 1.6, 0, -d - 1.6, x + 1.6, 4.6, -d + 1.6, 'hard');
+    };
+    tower(-131, 30, 0xf6b8c8); tower(-131, 110, 0x93ddd6); tower(-131, 190, 0xfbeaa4);
+    for (let d = BAY_LAND.d0 + 10; d < BAY_LAND.d1 - 10; d += 7) {
+      if (Math.abs(d - 30) < 8 || Math.abs(d - 110) < 8 || Math.abs(d - 190) < 8) continue;
+      const x = -124 + (hsh(d, 7) - .5) * 4, col = pick([0xff6a5a, 0x3ac8d8, 0xffd04a, 0xff8fc0, 0xf5f2ea]);
+      put('metal', CYL, 0xf0f0f0, M4(x, 1.2, -d, .05, 2.4, .05));
+      put('trim', CONE, col, M4(x, 2.45, -d, 1.6, .5, 1.6, 0, hsh(x, d), 0));
+      for (const s of [-1, 1]) put('trim', BOX, 0xf8f6f0, M4(x + 1.1, .3, -d - s * .9, 1.9, .14, .65, 0, 0, -.12));
+    }
+
+    // ---- streets: double yellow centre lines, dashed lanes, crosswalks and stop lines at every crossing ----
+    const dVals = BAY_ROWS.map(([a, b]) => [a, b]);
+    BAY_AVE.forEach(([x0, x1]) => {
+      const cx = (x0 + x1) / 2;
+      for (const [a, b] of dVals) {
+        const a1 = a + (a > BAY_LAND.d0 ? 4 : 0), b1 = b - (b < BAY_LAND.d1 ? 4 : 0);
+        mark(cx - .28, cx - .14, a1, b1, 0xf2c23a); mark(cx + .14, cx + .28, a1, b1, 0xf2c23a);
+        for (let d = a1 + 1; d < b1 - 3; d += 6) { mark(cx - 3.08, cx - 2.92, d, d + 3); mark(cx + 2.92, cx + 3.08, d, d + 3); }
+        if (a > BAY_LAND.d0) { mark(x0 + .3, cx, a + 3.6, a + 4); for (let x = x0 + .6; x < x1 - .5; x += 1.2) mark(x, x + .6, a + .4, a + 3.2); }
+        if (b < BAY_LAND.d1) { mark(cx, x1 - .3, b - 4, b - 3.6); for (let x = x0 + .6; x < x1 - .5; x += 1.2) mark(x, x + .6, b - 3.2, b - .4); }
+      }
+    });
+    BAY_ST.forEach(([d0, d1]) => {
+      const cd = (d0 + d1) / 2;
+      for (const [a, b] of BAY_COLS) {
+        mark(a + 4, b - 4, cd - .28, cd - .14, 0xf2c23a); mark(a + 4, b - 4, cd + .14, cd + .28, 0xf2c23a);
+        for (let x = a + 5; x < b - 7; x += 6) { mark(x, x + 3, cd - 3.08, cd - 2.92); mark(x, x + 3, cd + 2.92, cd + 3.08); }
+        mark(a + 3.6, a + 4, cd, d1 - .3); mark(b - 4, b - 3.6, d0 + .3, cd);
+        for (let d = d0 + .6; d < d1 - .5; d += 1.2) { mark(a + .4, a + 3.2, d, d + .6); mark(b - 3.2, b - .4, d, d + .6); }
+      }
+    });
+    // traffic lights on two corners of every crossing
+    for (const [x0, x1] of BAY_AVE) for (const [d0, d1] of BAY_ST) {
+      signal(x1 + .9, d0 - .9, [-1, 0]); signal(x0 - .9, d1 + .9, [1, 0]);
+    }
+
+    // ---- across the bay: the downtown skyline, glass towers on a strip of land ----
+    box('walk', 200, 330, -6, .4, -40, 330, 0xd8d2c8, 8);
+    for (let i = 0; i < 30; i++) {
+      const d = -30 + i * 12 + R() * 6, x = 215 + R() * 95, w = 12 + R() * 14, dd = 12 + R() * 12, h = 35 + R() * 120 * (1 - Math.abs(i - 15) / 22);
+      const glassCol = pick([0x7a9ab8, 0x8aa6c0, 0x6a8aa8, 0xa0b4c8, 0x9ab0b8]);
+      put('tower', BOX, glassCol, M4(x, h / 2, -d, w, h, dd));
+      for (let y = 4; y < h; y += 12) put('trim', BOX, 0xe8e4dc, M4(x, y, -d, w + .3, .6, dd + .3));
+      put('trim', BOX, 0xd8d4cc, M4(x, h + 1.5, -d, w * .7, 3, dd * .7));
+      if (R() < .4) put('neon', BOX, pick(BAY_NEON), M4(x, h + 3.1, -d, w * .72, .2, dd * .72));
+    }
+
+    // ---- build the merged meshes ----
+    const shadowless = { road: 1, walk: 1, sand: 1, mark: 1, neon: 1, sign: 1, curb: 1, tower: 1 };
+    for (const k in mg) for (const m of mg[k].build(MT[k])) {
+      m.receiveShadow = k !== 'neon' && k !== 'sign'; m.castShadow = !shadowless[k];
+      if (k === 'sign') m.renderOrder = 2;
+      L.group.add(m);
+    }
+    B.star('bay.tower', -131, 6.6, 110);
   }
 
   // ================= boot =================
