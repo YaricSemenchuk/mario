@@ -304,6 +304,14 @@ the minigun's rattle), and under the water every sound is muffled.
     tones; they step aside for the hero on foot, run from a car coming at them, and a car (the hero's or the traffic)
     knocks them flying: they lie a while, get up and walk back. Jumping on a head is a bounce. Fewer of them at the
     lower graphics settings
+  - police: knocking people over raises a wanted level of one to five stars (an officer or a rammed patrol car more).
+    Patrol cars (black with white stripes, the light bar flashing, the siren wailing) come out of the streets out of
+    sight, chase along the grid of streets and straight at the hero once they see him close; stopped by him, the
+    officers get out and run to catch him (caught: «Повязали!», back at the start). From three stars they shoot (a
+    knock-out sends him back too). Kept out of their sight long enough, the stars go out and the police drive off
+  - HUD: the wanted stars under the buttons; a round map turned with the camera (streets, blocks, beach and sea, the
+    hero's arrow, the patrol cars, the star still to find, north), its ring flashing red and blue while wanted, the
+    hero's health under it (bottom left; on a phone under the top row); the name of the street or place he comes to
 - Stars: 127 in the worlds and one for every level cleared, 141 in all. They come from folk and secrets: lost ones to bring
   home (froglets, camel calves, penguin chicks, gingerbread kids, little robots, baby turtles that swim under the water,
   little aliens follow the hero once found), eight red badges in every world, gardens, warehouses and a reef to clear of
