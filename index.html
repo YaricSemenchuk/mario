@@ -451,6 +451,24 @@
   #bossHp i.off { background: rgba(255, 255, 255, .25); }
   #bossHp.many { gap: 4px; } /* Leviathan's armour in tenths */
   #bossHp.many i { width: 18px; }
+  /* the Neon Bay's wanted level: five stars under the buttons on the right, lit for each star, blinking while the police
+     have lost sight of the hero */
+  #wanted { position: fixed; z-index: 6; right: calc(env(safe-area-inset-right, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 58px); display: flex; gap: 1px; pointer-events: none; }
+  #wanted[hidden] { display: none; }
+  #wanted i { font: 900 27px/1 var(--ui); font-style: normal; color: rgba(255, 255, 255, .2); -webkit-text-stroke: 1.5px rgba(28, 30, 59, .55); }
+  #wanted i.on { color: #fff; -webkit-text-stroke: 2px var(--ink); text-shadow: 0 2px 0 var(--ink); }
+  #wanted.up i.on { animation: wantUp .5s ease-out; }
+  @keyframes wantUp { from { transform: scale(1.7); color: #ffd23a; } }
+  #wanted.blink i.on { animation: wantBlink .8s steps(2, jump-none) infinite; }
+  @keyframes wantBlink { 50% { opacity: .3; } }
+  /* its round map (bottom left; on a phone under the top row, clear of the stick) and the place's name in a corner */
+  #minimap { position: fixed; z-index: 5; left: calc(env(safe-area-inset-left, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); width: 168px; height: 182px; pointer-events: none; }
+  body.touch #minimap { top: calc(env(safe-area-inset-top, 0px) + 60px); bottom: auto; width: 108px; height: 120px; }
+  #minimap[hidden] { display: none; }
+  #zoneName { position: fixed; z-index: 5; right: calc(env(safe-area-inset-right, 0px) + 18px); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    font: 900 24px/1.1 var(--ui); color: var(--white); text-shadow: var(--outline); letter-spacing: .02em; opacity: 0; transform: translateY(6px); transition: opacity .5s, transform .5s; pointer-events: none; }
+  #zoneName.on { opacity: 1; transform: none; }
+  body.touch #zoneName { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 92px); font-size: 17px; }
   /* a fight of titans: the hero's armour, health, shield energy and super meter on the left, the Colossus's on the right */
   #ttHud {
     position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 58px); transform: translateX(-50%); z-index: 6;
@@ -839,6 +857,9 @@
 <div id="toast" aria-live="polite"></div>
 <div id="netFeed" aria-live="polite"></div>
 <div id="bossBar" hidden><span id="bossName"></span><div id="bossHp"></div></div>
+<canvas id="minimap" aria-hidden="true" hidden></canvas>
+<div id="zoneName" aria-live="polite"></div>
+<div id="wanted" role="status" aria-label="Розыск" hidden><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
 <div id="ttHud" role="status" hidden>
   <div class="tt-side"><b>Титан</b><div class="tt-bar tt-armor"><i id="ttMyArmor"></i></div><div class="tt-bar tt-hp"><i id="ttMyHp"></i></div><div class="tt-bar tt-thin tt-en"><i id="ttMyEn"></i></div><div class="tt-bar tt-thin tt-sup"><i id="ttMySup"></i></div></div>
   <span id="ttMid"></span>
@@ -1196,6 +1217,12 @@ import * as THREE from 'three';
   // shadows stay still while he walks instead of crawling.
   const SUN_R = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN_OFF).normalize(), SUN_U = new T.Vector3().crossVectors(SUN_OFF, SUN_R).normalize();
   const SUN_D = SUN_OFF.clone().normalize();
+  // a world can set its own sun (`sunDir`, the offset from the hero to the light): a low evening sun casts long shadows
+  const SUN_OFF0 = SUN_OFF.clone();
+  function setSunDir(v) {
+    if (v) SUN_OFF.fromArray(v).setLength(SUN_OFF0.length()); else SUN_OFF.copy(SUN_OFF0);
+    SUN_R.crossVectors(new T.Vector3(0, 1, 0), SUN_OFF).normalize(); SUN_U.crossVectors(SUN_OFF, SUN_R).normalize(); SUN_D.copy(SUN_OFF).normalize();
+  }
   function sunAt(x, y, z) {
     const tex = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
     const r = Math.round((x * SUN_R.x + y * SUN_R.y + z * SUN_R.z) / tex) * tex, u = Math.round((x * SUN_U.x + y * SUN_U.y + z * SUN_U.z) / tex) * tex;
@@ -1205,6 +1232,19 @@ import * as THREE from 'three';
     sun.position.set(tx + SUN_OFF.x, ty + SUN_OFF.y, tz + SUN_OFF.z);
   }
 
+  // A world can bring a photo panorama for its sky (textures/<skyImg>.webp, an equirectangular picture): the gradient
+  // stands in until it arrives, then the sky and its light on shiny things are swapped (`skyRot` turns it about y).
+  function skyPhoto(def) {
+    const key = def.id + ':photo', c = skyCache[key];
+    if (c) return c.tex ? c : null;
+    skyCache[key] = {};
+    new T.TextureLoader().load('textures/' + def.skyImg + '.webp', (t) => {
+      t.colorSpace = T.SRGBColorSpace; t.mapping = T.EquirectangularReflectionMapping;
+      Object.assign(skyCache[key], { tex: t, env: pmrem.fromEquirectangular(t).texture });
+      if (L && L.def === def && !underCam) { scene.background = t; scene.environment = skyCache[key].env; }
+    });
+    return null;
+  }
   // ================= textures =================
   const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   function makeTex(size, draw) {
@@ -1462,6 +1502,7 @@ import * as THREE from 'three';
   // with an optional low sun, and stars in the dark skies. It also lights the scene as the environment map.
   const SKY_W = 512, SKY_H = 256, AHEAD_U = .25;
   function skyTex(def) {
+    if (def.skyImg) { const p = skyPhoto(def); if (p) return p; }
     const key = def.id;
     if (skyCache[key]) return skyCache[key];
     const c = document.createElement('canvas'); c.width = SKY_W; c.height = SKY_H;
@@ -1641,6 +1682,8 @@ import * as THREE from 'three';
     crag: { ground: 'crag', tree: 'round', tuft: [0x5fb04c, 0x4aa03e], litter: null, bush: [0x4bb143, 0x69cf52], under: [0x8d86a8, 0x7d7698], pipe: [0xff7a3a, 0xffd23f] },
     dirt: { ground: 'dirt', tree: 'round', tuft: null, litter: [0x9a8f7a, 0xb4a88e, 0x7f7666], bush: [0x7a9a4a, 0x8aaa52], under: [0x8a6446, 0x7a563a], pipe: [0x6fbf4a, 0xffd23f] },
     forest: { ground: 'forest', tree: 'pine', tuft: [0x2f6a2c, 0x3f7f36], litter: null, bush: [0x2f6a34, 0x3f8040], under: [0x5a4230, 0x4c3828], pipe: [0x7a4f2c, 0x9a6a3c] },
+    // the Neon Bay: a paved city, so nothing grows between the stones
+    city: { ground: 'stone', tree: 'palm', tuft: null, litter: null, bush: [0x3f9a4a, 0x57b25a], under: [0x8a7a6a, 0x7a6a5a], pipe: [0x2fc3d8, 0xff6fa8] },
   };
   // ---------- the Roblox world: bricks with studs on their tops, a green baseplate ----------
   // A tile of 8 × 8 studs covers 2 m (a stud a quarter metre across, as on Roblox, where a hero is five studs tall). The
@@ -4647,6 +4690,7 @@ import * as THREE from 'three';
       // a meteor whistling down, a heart picked up
       roar: () => { tone('sawtooth', 150, 55, 1.2, .2); tone('sawtooth', 158, 58, 1.2, .12); noise(1.1, .32, 0, 650, 'lowpass', 180, .8); },
       screech: () => { tone('square', 1500, 850, .22, .06); tone('square', 1650, 700, .3, .05, .13); },
+      wail: () => { tone('square', 640, 1180, .42, .028); tone('square', 1180, 640, .42, .028, .42); }, // a police siren's rise and fall
       snort: () => { noise(.3, .32, 0, 520, 'bandpass', 260, 1.1); tone('sawtooth', 115, 80, .22, .08); },
       chomp: () => { tone('square', 620, 210, .08, .08); noise(.06, .22, 0, 3200); },
       meteor: () => { tone('sine', 1900, 280, 1.3, .045); noise(1.3, .05, 0, 4500, 'highpass'); },
@@ -7419,6 +7463,10 @@ import * as THREE from 'three';
     B.ground(46, 64, -66, -52, 0, 12);
     B.gate(59, -59, 0, 'world', 14, -Math.PI / 2, 8);
     B.sign(51, 0, -63.5, ['Город', 'титанов'], -Math.PI / 2);
+    // and the Neon Gate to the seaside city at sunset
+    B.ground(46, 64, -80, -66, 0, 12);
+    B.gate(59, -73, 0, 'world', 15, -Math.PI / 2, 8);
+    B.sign(51, 0, -77.5, ['Неоновый', 'залив'], -Math.PI / 2);
     { const car = rideModel('sport'); car.position.set(62, 0, 50.2); car.rotation.y = -Math.PI * .6; L.group.add(car); addSolid(60.6, 0, 48.8, 63.4, 1, 51.6, 'hard'); }
     { const t = new T.Mesh(GEO.beacon.target, MAT.char); t.position.set(62, 0, 22); t.rotation.y = -Math.PI / 2; t.castShadow = true; L.group.add(t); addSolid(61.7, .75, 21.1, 62.3, 2.4, 22.9, 'hard'); }
     for (const [x, d, s] of [[62.5, -8.5, .9], [62.5, 2.5, .8], [49, -9, .75]]) B.tree(x, 0, d, s);
@@ -9841,7 +9889,8 @@ import * as THREE from 'three';
     { n: 12, name: 'Дуэльная арена', need: 0, levels: [], col: 0xe0503a, hub: 'duels', where: 'Дуэльные врата на самом краю мыса, за Лесными.' },
     { n: 13, name: 'Мир Роблокс', need: 0, levels: [], col: 0xf5cd30, hub: 'roblox', where: 'Роблокс-врата в самом конце мыса, за Дуэльными.' },
     { n: 14, name: 'Автодром', need: 0, levels: [], col: 0xe8352a, hub: 'racing', where: 'Гоночные врата в самом конце мыса, за Роблокс-вратами.' },
-    { n: 15, name: 'Город титанов', need: 0, levels: [], col: 0x9a5cff, hub: 'titans', where: 'Врата титанов самые последние на мысу, за Гоночными.' },
+    { n: 15, name: 'Город титанов', need: 0, levels: [], col: 0x9a5cff, hub: 'titans', where: 'Врата титанов на мысу, за Гоночными.' },
+    { n: 16, name: 'Неоновый залив', need: 0, levels: [], col: 0xff4fa3, hub: 'bay', where: 'Неоновые врата самые последние на мысу, за Вратами титанов.' },
   ];
   const worldOf = (li) => WORLDS.findIndex((w) => w.levels.includes(li));
   const hubOfLevel = (li) => WORLDS[worldOf(li)].hub || 'island';
@@ -10060,6 +10109,14 @@ import * as THREE from 'three';
         { id: 'tt.fast', name: 'Быстрая победа', hint: 'Победи Каменного колосса быстрее чем за минуту.' },
         { id: 'tt.city', name: 'Город цел', hint: 'Победи Колосса так, чтобы уцелело не меньше 70% города: не ходи сквозь дома и уводи его на площадь.' },
       ] },
+    // the Neon Bay: a seaside city of pastel Art Deco hotels at sunset, with a photo sky and a low sun over the ocean
+    bay: { id: 'hub-bay', key: 'bay', name: 'Неоновый залив', to: 'В Неоновый залив', shop: 'Лавка кота Неона', col: 0xff4fa3, hub: true, seed: 1601, killY: -30,
+      music: 'island', theme: 'city', build: buildBay, scatter: 99, amb: 'sea', far: 520, cars: true, dive: true,
+      skyImg: 'city/sky', skyRot: -2.08, sunDir: [-26.6, 14, 9.7],
+      sky: [[0, '#6f8fd0'], [.55, '#f3c49a'], [1, '#ffdcae']], fog: [0xeac4a2, 170, 720], hemi: [0xffdcbc, 0x5a5578, .8], sun: 0xffb86e, sunI: 1.05, glow: [0xffb070, .5],
+      stars: [
+        { id: 'bay.tower', name: 'Вышка спасателей', hint: 'На пляже три вышки спасателей. На крыше средней лежит звезда.' },
+      ] },
   };
   // the Dark Forest's sky at night: stars and a pale moon
   const NIGHT_SKY = { id: 'hub-forest-night', seed: 1102, sky: [[0, '#04060e'], [.55, '#0b1224'], [1, '#1a2238']], stars: true, starN: 700,
@@ -10103,7 +10160,7 @@ import * as THREE from 'three';
     if (L && L.def.duels) duLeave();
     if (L) { gunLeave(); for (const st of L.carStands) carDrop(st.g); scene.remove(L.group); disposeGroup(L.group); }
     bubblesEl.textContent = '';
-    fairy.active = false; fairy.g.visible = false; $('bossBar').hidden = true; $('ttHud').hidden = true; $('result').hidden = true;
+    fairy.active = false; fairy.g.visible = false; $('bossBar').hidden = true; $('ttHud').hidden = true; $('wanted').hidden = true; wantKey.show = false; $('minimap').hidden = true; mapKey.show = false; $('zoneName').classList.remove('on'); mapKey.zone = ''; $('result').hidden = true;
     L = { def, theme: THEMES[def.theme || 'grass'], group: new T.Group(), solids: [], grounds: [], platforms: [], blocks: [], springs: [], coins: [], enemies: [],
       orbs: [], items: [], fx: [], checkpoints: [], npcs: [], firebars: [], torches: [], dinos: [], jellies: [], rings: [], shots: [], boss: null, arena: null, gate: null,
       cannons: [], balls: [], fireballs: [], crushers: [], blinkers: [], blinkPh: -1, fans: [], gears: [], smokers: [], stormT: 4,
@@ -10133,6 +10190,7 @@ import * as THREE from 'three';
     }
     const sky = skyTex(def);
     scene.background = sky.tex; scene.environment = sky.env; scene.environmentIntensity = def.lava !== undefined ? .35 : LIGHT_K.env; scene.backgroundIntensity = 1;
+    scene.backgroundRotation.set(0, def.skyRot || 0, 0); scene.environmentRotation.set(0, def.skyRot || 0, 0); setSunDir(def.sunDir);
     scene.fog = new T.Fog(def.fog[0], def.fog[1], def.fog[2]);
     if (camera.far !== (def.far || 240)) { camera.far = def.far || 240; camera.updateProjectionMatrix(); } // the sky world is seen from far off
     underCam = false; Snd.setUnder(false);
@@ -10158,6 +10216,7 @@ import * as THREE from 'three';
     crag: { weather: 'wisps', amb: 'wind', dust: 0xe4e0ee },
     dirt: { weather: 'pollen', amb: 'birds', dust: 0xd6c09a },
     forest: { weather: 'motes', amb: 'forest', dust: 0x9a8a66 },
+    city: { weather: null, amb: 'sea', dust: 0xd9cfc0 },
     // the Roblox world, and its baseplate's dust
     roblox: { weather: null, amb: 'birds', dust: 0xe4e6ea }, studs: { weather: null, amb: 'birds', dust: 0xe4e6ea },
   };
@@ -12153,7 +12212,7 @@ import * as THREE from 'three';
   const ISL = {};
   function resetIsland() {
     Object.assign(ISL, { trail: [], lost: null, sets: {}, race: null, clears: [], switches: null, magicT: 0, cp: null, deliveries: [], chases: [], beacons: null, carry: null,
-      surv: null, cup: null, tb: null, nt: null, ft: null, rb: null, cb: null, gp: null, tt: null });
+      surv: null, cup: null, tb: null, nt: null, ft: null, rb: null, cb: null, gp: null, tt: null, bay: null });
   }
   resetIsland();
   function awardStar(id) {
@@ -18902,6 +18961,7 @@ import * as THREE from 'three';
     gpUpdate(dt);
     tbUpdate(dt);
     ttUpdate(dt);
+    bayUpdate(dt);
     ntUpdate(dt);
     ftUpdate(dt);
     updatePerches(dt);
@@ -22575,6 +22635,1281 @@ import * as THREE from 'three';
     hero.root.visible = heroVis;
   }
 
+  // ================= the Neon Bay: a seaside city at sunset =================
+  // A human-sized district on an island. The ocean and the beach lie to the west (the sun sets over the water), then a
+  // promenade with palms, the ocean drive, and three columns of pastel Art Deco hotels and shops split by avenues (along d)
+  // and cross streets (along x); the bay and a far skyline to the east.
+  // Surfaces use small photo textures (textures/city/*.webp, CC0); everything static is merged per material into 32 m
+  // chunks, so a whole block of hotels costs a handful of draw calls.
+  const BAY_AVE = [[-98, -86], [-40, -28], [12, 24]]; // avenues [x0, x1]: the ocean drive, the middle one, the east one
+  const BAY_ST = [[0, 12], [76, 88], [152, 164], [228, 240]]; // cross streets [d0, d1]
+  const BAY_COLS = [[-86, -40], [-28, 12], [24, 64]], BAY_ROWS = [[-36, 0], [12, 76], [88, 152], [164, 228], [240, 252]];
+  const BAY_LAND = { x0: -98, x1: 64, d0: -36, d1: 252 };
+  const BAY_WALL = [0xf6b8c8, 0xa8e6cf, 0xffd3a5, 0xfbeaa4, 0xcdb9ef, 0xa9dcf3, 0xf5efe4, 0xffb09c, 0x93ddd6, 0xf7c9e3];
+  const BAY_TRIM = [0xfbf8f2, 0xfbf8f2, 0xfbf8f2, 0x2fa8a2, 0xff8c7a, 0x6fc6e8, 0xe56b9a];
+  const BAY_NEON = [0xff3d9a, 0x33f0ff, 0xb45cff, 0xff8a2a, 0x4dff9a, 0xffe14d];
+  const BAY_NAMES = ['PALMA', 'COSTA', 'CORAL', 'SUNSET', 'MARLIN', 'AZUR', 'NOVA', 'BRISA'];
+  const BAY = { tex: {}, mat: null, palms: null, win: null, sign: null };
+  function bayTex(n, srgb = true) {
+    if (BAY.tex[n]) return BAY.tex[n];
+    const t = new T.TextureLoader().load('textures/city/' + n + '.webp');
+    t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = maxAniso;
+    return (BAY.tex[n] = t);
+  }
+  function canvasTex(w, h, draw, repeat = true) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = maxAniso;
+    if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
+    return t;
+  }
+  // a palm frond seen from above: the rib along u, the leaflets fanning out to both edges and leaning to the tip
+  function frondTex() {
+    return canvasTex(256, 64, (g, w, h) => {
+      const r = rng(77); g.lineCap = 'round';
+      for (let i = 0; i < 44; i++) {
+        const x = 6 + i * 5.6, k = Math.sin(Math.PI * Math.min(1, x / w)), len = (h / 2 - 2) * (.55 + .45 * k);
+        for (const s of [-1, 1]) {
+          const sh = 70 + r() * 40 | 0;
+          g.strokeStyle = `rgb(${sh * .55 | 0}, ${sh + 40}, ${sh * .4 | 0})`; g.lineWidth = 3.2 - x / w * 1.4;
+          g.beginPath(); g.moveTo(x, h / 2); g.quadraticCurveTo(x + 6, h / 2 + s * len * .5, x + 16 + r() * 6, h / 2 + s * len); g.stroke();
+        }
+      }
+      g.strokeStyle = '#8a8a4a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w - 4, h / 2); g.stroke();
+    });
+  }
+  // palm bark: grey-brown with the rings of old leaf scars
+  function barkTex() {
+    return canvasTex(64, 128, (g, w, h) => {
+      const r = rng(78); g.fillStyle = '#9b9384'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) { const v = 100 + r() * 70 | 0; g.fillStyle = `rgba(${v}, ${v * .9 | 0}, ${v * .75 | 0}, .5)`; g.fillRect(r() * w, r() * h, 2, 1 + r() * 3); }
+      for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 4) { const o = Math.sin(x * .2 + y) * 2; g.fillStyle = 'rgba(60, 48, 36, .4)'; g.fillRect(x, y + o, 4, 2); g.fillStyle = 'rgba(210, 196, 170, .3)'; g.fillRect(x, y + o + 2, 4, 2); }
+    });
+  }
+  // neon hotel names: the left half holds them in rows (horizontal signs), the right half in columns of stacked letters
+  function signTex() {
+    return canvasTex(1024, 512, (g) => {
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      BAY_NAMES.forEach((n, i) => {
+        const col = '#' + new T.Color(BAY_NEON[i % BAY_NEON.length]).getHexString();
+        const glow = (fn) => { g.shadowColor = col; g.shadowBlur = 14; g.strokeStyle = col; g.lineWidth = 5; fn(true); g.shadowBlur = 6; g.fillStyle = '#fffaf4'; fn(false); };
+        g.font = 'italic bold 46px Georgia, "Times New Roman", serif';
+        glow((st) => (st ? g.strokeText(n, 256, i * 64 + 34) : g.fillText(n, 256, i * 64 + 34)));
+        g.font = 'bold 50px "Trebuchet MS", Arial, sans-serif';
+        const step = 512 / Math.max(6, n.length);
+        glow((st) => { for (let k = 0; k < n.length; k++) (st ? g.strokeText : g.fillText).call(g, n[k], 512 + i * 64 + 32, step * (k + .5) + 2); });
+      });
+    }, false);
+  }
+  // ripples for the ocean: a tileable height field of a few crossing waves, turned into a normal map
+  function waveTex() {
+    const n = 256, h = new Float32Array(n * n), W = [[3, 1, .5], [-2, 5, .3], [7, -3, .18], [1, 9, .12], [-11, 4, .08], [13, 11, .05], [-17, -6, .03]];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = 0; for (const [kx, ky, a] of W) v += a * Math.sin((kx * x + ky * y) / n * Math.PI * 2 + kx); h[y * n + x] = v; }
+    const c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'), im = g.createImageData(n, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const dx = h[y * n + (x + 1) % n] - h[y * n + (x + n - 1) % n], dy = h[((y + 1) % n) * n + x] - h[((y + n - 1) % n) * n + x];
+      const nx = -dx * 5, ny = -dy * 5, l = Math.hypot(nx, ny, 1), i = (y * n + x) * 4;
+      im.data[i] = (nx / l * .5 + .5) * 255; im.data[i + 1] = (ny / l * .5 + .5) * 255; im.data[i + 2] = (1 / l * .5 + .5) * 255; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.NoColorSpace; t.anisotropy = maxAniso;
+    return t;
+  }
+  // the two ripple layers drift against each other; the glass and the sea mirror the sky at full strength (the rest of
+  // the world takes the sky's light at the usual weaker LIGHT_K.env), so they pick up the sky once its photo arrives
+  function bayWaves() {
+    const t = performance.now() / 1000, M = BAY.mat, m = M.sea;
+    m.normalMap.offset.set(t * .011, t * .006); m.clearcoatNormalMap.offset.set(-t * .008, t * .012);
+    if (M.glass.envMap !== scene.environment) for (const k of ['glass', 'sea', 'tower']) {
+      M[k].envMap = scene.environment; M[k].envMapRotation.copy(scene.environmentRotation); M[k].needsUpdate = true;
+    }
+  }
+  function bayMats() {
+    if (BAY.mat) return BAY.mat;
+    const nrm = (n, s) => ({ normalMap: bayTex(n + '_n', false), normalScale: new T.Vector2(s, s) });
+    const sign = new T.MeshBasicMaterial({ map: signTex(), transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+    sign.color.setScalar(1.8);
+    BAY.mat = {
+      road: std(Object.assign({ map: bayTex('asphalt'), color: 0x8a8a90, roughness: .95 }, nrm('asphalt', .7))),
+      walk: std(Object.assign({ map: bayTex('pavers'), vertexColors: true, roughness: .9 }, nrm('pavers', .8))),
+      curb: std(Object.assign({ map: bayTex('kcurb'), roughness: .85 }, nrm('kcurb', .8))),
+      sand: std(Object.assign({ map: bayTex('sand'), color: 0xfff0dc, roughness: 1 }, nrm('sand', 1))),
+      wall: std(Object.assign({ map: bayTex('stucco'), vertexColors: true, roughness: .92 }, nrm('stucco', .5))),
+      trim: std({ vertexColors: true, roughness: .55 }),
+      metal: std({ vertexColors: true, roughness: .38, metalness: .6 }),
+      // glass: dark in front, the sky mirrored at a slant, the rooms behind it softly lit
+      glass: std({ map: bayTex('rooms'), vertexColors: true, color: 0x6a7688, roughness: .05, metalness: .15, emissive: 0xffdcb4, emissiveMap: bayTex('rooms'), emissiveIntensity: .55 }),
+      neon: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      sign,
+      bark: std({ map: barkTex(), roughness: .95 }),
+      frond: std({ map: frondTex(), alphaTest: .45, side: T.DoubleSide, roughness: .75 }),
+      mark: MAT.roadMark,
+      tower: std({ vertexColors: true, roughness: .12, metalness: .8 }),
+    };
+    BAY.mat.glass.envMapIntensity = 2.4;
+    const w1 = waveTex(), w2 = w1.clone(); w2.repeat.set(2.7, 2.7);
+    BAY.mat.sea = new T.MeshPhysicalMaterial({ color: 0x0d4558, roughness: .3, metalness: 0, normalMap: w1, normalScale: new T.Vector2(.45, .45),
+      clearcoat: 1, clearcoatRoughness: .03, clearcoatNormalMap: w2, clearcoatNormalScale: new T.Vector2(.3, .3), envMapIntensity: 1.15 });
+    return BAY.mat;
+  }
+  // a window: a unit box whose faces show one of the three rooms of the interiors strip
+  function bayWin(k) {
+    if (!BAY.win) BAY.win = [0, 1, 2].map((i) => {
+      const g = BOX.clone(), uv = g.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setX(j, (i + .08 + uv.getX(j) * .84) / 3);
+      return shared(g);
+    });
+    return BAY.win[k];
+  }
+  // a quad of the sign strip: a row (horizontal name) or a column (stacked letters) of the name `n`
+  function baySignGeo(n, vertical) {
+    const key = n + (vertical ? 'v' : 'h');
+    BAY.sign = BAY.sign || {};
+    if (BAY.sign[key]) return BAY.sign[key];
+    const g = new T.PlaneGeometry(1, 1), uv = g.attributes.uv;
+    for (let j = 0; j < uv.count; j++) {
+      const u = uv.getX(j), v = uv.getY(j);
+      if (vertical) uv.setXY(j, .5 + (n * 64 + 4 + u * 56) / 1024, v);
+      else uv.setXY(j, u * .5, 1 - (n * 64 + 64 - v * 64) / 512);
+    }
+    return (BAY.sign[key] = shared(g));
+  }
+  // a palm: a leaning, slightly curved trunk with bark, a tuft of old leaf boots and 13 drooping fronds (alpha cards)
+  function bayPalmGeo(seed) {
+    const r = rng(seed), h = 6.5 + r() * 4.5, lean = .1 + r() * .22;
+    const P = [], N = [], U = [], I = [];
+    const push = (x, y, z, u, v) => { P.push(x, y, z); U.push(u, v); return P.length / 3 - 1; };
+    const segs = 12, ring = 8;
+    const spine = (t) => [lean * h * t * t, h * t];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs, [sx, sy] = spine(t), rad = .2 + .09 * (1 - t) + .16 * Math.pow(1 - t, 8);
+      for (let j = 0; j <= ring; j++) { const a = j / ring * Math.PI * 2; push(sx + Math.cos(a) * rad, sy, Math.sin(a) * rad, j / ring * 2, sy / 1.2); }
+    }
+    for (let i = 0; i < segs; i++) for (let j = 0; j < ring; j++) {
+      const a = i * (ring + 1) + j, b = a + ring + 1; I.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    const trunk = new T.BufferGeometry();
+    trunk.setAttribute('position', new T.Float32BufferAttribute(P, 3)); trunk.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+    trunk.setIndex(I); trunk.computeVertexNormals();
+    const [tx, ty] = spine(1), FP = [], FU = [], FI = [];
+    const n = 13, S = 7;
+    for (let f = 0; f < n; f++) {
+      const az = f / n * Math.PI * 2 + (r() - .5) * .4, len = 3 + r() * 1.4, e0 = .55 + r() * .5, droop = 1.6 + r() * .8;
+      const ca = Math.cos(az), sa = Math.sin(az), base = FP.length / 3;
+      let x = tx, y = ty, z = 0;
+      for (let k = 0; k <= S; k++) {
+        const u = k / S, e = e0 - droop * u * u, w = .5 * Math.pow(Math.sin(Math.PI * Math.min(1, .15 + u * .9)), .7), fold = w * .35;
+        if (k) { const st = len / S; x += Math.cos(e) * ca * st; z += Math.cos(e) * sa * st; y += Math.sin(e) * st; }
+        FP.push(x - sa * w, y + fold, z + ca * w, x, y, z, x + sa * w, y + fold, z - ca * w);
+        FU.push(u, 1, u, .5, u, 0);
+      }
+      for (let k = 0; k < S; k++) {
+        const a = base + k * 3, b = a + 3;
+        FI.push(a, a + 1, b, a + 1, b + 1, b, a + 1, a + 2, b + 1, a + 2, b + 2, b + 1);
+      }
+    }
+    const fronds = new T.BufferGeometry();
+    fronds.setAttribute('position', new T.Float32BufferAttribute(FP, 3)); fronds.setAttribute('uv', new T.Float32BufferAttribute(FU, 2));
+    fronds.setIndex(FI); fronds.computeVertexNormals();
+    return { trunk: shared(trunk), fronds: shared(fronds), top: [tx, ty], h };
+  }
+  function buildBay(B) {
+    const MT = bayMats(), R = B.R, mg = {};
+    if (!BAY.palms) BAY.palms = [11, 12, 13, 14].map(bayPalmGeo);
+    const put = (key, geo, col, m) => (mg[key] || (mg[key] = new ChunkMerger(true))).add(geo, col, m);
+    // a box from its extents (d is depth, z = -d), its texture tiled every `tile` metres
+    const box = (key, x0, x1, y0, y1, d0, d1, col = 0xffffff, tile = 3) => {
+      const g = boxGeo(x1 - x0, y1 - y0, d1 - d0, tile); put(key, g, col, M4((x0 + x1) / 2, (y0 + y1) / 2, -(d0 + d1) / 2)); g.dispose();
+    };
+    const cube = (key, x, y, d, sx, sy, sz, col, ry = 0) => put(key, BOX, col, M4(x, y, -d, sx, sy, sz, 0, ry, 0));
+    const flat = (key, x0, x1, d0, d1, y, col = 0xffffff, tile = 6) => {
+      const g = new T.PlaneGeometry(x1 - x0, d1 - d0); g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / tile, uv.getY(i) * (d1 - d0) / tile);
+      put(key, g, col, M4((x0 + x1) / 2, y, -(d0 + d1) / 2)); g.dispose();
+    };
+    const QUAD = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), CYL24 = new T.CylinderGeometry(1, 1, 1, 28);
+    const CYL24G = CYL24.clone(); { const uv = CYL24G.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setX(j, uv.getX(j) / 3); }
+    const mark = (x0, x1, d0, d1, col = 0xf2f0ea) => put('mark', QUAD, col, M4((x0 + x1) / 2, .025, -(d0 + d1) / 2, x1 - x0, 1, d1 - d0));
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    const hsh = (x, d) => { const s = Math.sin(x * 12.9898 + d * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+    // ---- the lobby at the south end: the warp home and the start ----
+    B.start(-70, .15, -24); B.warp('island', -70, -32, .15, Math.PI);
+    L.modeSpot = { x: -70, y: .15, z: 24, face: 0 }; L.modeHint = 'Неоновый залив: город у океана на закате';
+
+    // ---- ground: asphalt over the island in 32 m tiles, a raised paved block with kerbs between the streets ----
+    addSolid(BAY_LAND.x0, -6, -BAY_LAND.d1, BAY_LAND.x1, 0, -BAY_LAND.d0, 'ground', { surf: 'stone' });
+    for (let x = BAY_LAND.x0; x < BAY_LAND.x1; x += 32) for (let d = BAY_LAND.d0; d < BAY_LAND.d1; d += 32)
+      flat('road', x, Math.min(x + 32, BAY_LAND.x1), d, Math.min(d + 32, BAY_LAND.d1), 0, 0xffffff, 7);
+    box('curb', BAY_LAND.x0, BAY_LAND.x1, -6, 0, BAY_LAND.d0 - .01, BAY_LAND.d0, 0xffffff, 2); // the sea walls
+    box('curb', BAY_LAND.x0, BAY_LAND.x1, -6, 0, BAY_LAND.d1, BAY_LAND.d1 + .01, 0xffffff, 2);
+    box('curb', BAY_LAND.x1, BAY_LAND.x1 + .01, -6, 0, BAY_LAND.d0, BAY_LAND.d1, 0xffffff, 2);
+    const slab = (x0, x1, d0, d1, tint = 0xffffff) => {
+      box('walk', x0, x1, -.2, .15, d0, d1, tint, 2.4);
+      addSolid(x0, 0, -d1, x1, .15, -d0, 'ground', { surf: 'stone' });
+      const k = .3; // kerbstones along the edges
+      box('curb', x0 - .02, x1 + .02, -.2, .17, d0 - .02, d0 + k, 0xffffff, 1.5); box('curb', x0 - .02, x1 + .02, -.2, .17, d1 - k, d1 + .02, 0xffffff, 1.5);
+      box('curb', x0 - .02, x0 + k, -.2, .17, d0, d1, 0xffffff, 1.5); box('curb', x1 - k, x1 + .02, -.2, .17, d0, d1, 0xffffff, 1.5);
+    };
+    // ---- the beach, the promenade and the ocean ----
+    const SEA_Y = -.35;
+    box('sand', -150, BAY_LAND.x0, -6, .05, BAY_LAND.d0, BAY_LAND.d1, 0xffffff, 5);
+    addSolid(-150, -6, -BAY_LAND.d1, BAY_LAND.x0, .05, -BAY_LAND.d0, 'ground', { surf: 'sand' });
+    slab(-112, BAY_LAND.x0 + .01, BAY_LAND.d0, BAY_LAND.d1, 0xf3e6d6);
+    { // the wet sand sloping under the waves, the shelf and the deep floor
+      const g = new T.PlaneGeometry(26, BAY_LAND.d1 - BAY_LAND.d0 + 80, 1, 1); g.rotateX(-Math.PI / 2);
+      const p = g.attributes.position, uv = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) { if (p.getX(i) < 0) p.setY(i, -2.2); uv.setXY(i, uv.getX(i) * 26 / 5, uv.getY(i) * (BAY_LAND.d1 - BAY_LAND.d0 + 80) / 5); }
+      g.computeVertexNormals(); put('sand', g, 0xd9c6a8, M4(-163, .04, -(BAY_LAND.d0 + BAY_LAND.d1) / 2)); g.dispose();
+      addSolid(-176, -6, -BAY_LAND.d1 - 40, -150, -1.1, -BAY_LAND.d0 + 40, 'ground', { surf: 'sand' });
+      box('sand', -480, -176, -12, -2.2, BAY_LAND.d0 - 260, BAY_LAND.d1 + 260, 0xb8a888, 8);
+      addSolid(-480, -12, -BAY_LAND.d1 - 260, -176, -2.2, -BAY_LAND.d0 + 260, 'ground', { surf: 'sand' });
+    }
+    const ocean = (x0, x1, d0, d1) => {
+      const g = new T.PlaneGeometry(x1 - x0, d1 - d0); g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / 26, uv.getY(i) * (d1 - d0) / 26);
+      const m = new T.Mesh(g, MT.sea); m.position.set((x0 + x1) / 2, SEA_Y, -(d0 + d1) / 2); m.receiveShadow = true; m.onBeforeRender = bayWaves;
+      L.group.add(m);
+      L.waters.push({ x0, x1, z0: -d1, z1: -d0, y: SEA_Y, splash: LIQUID.sea, steam: false, deep: true });
+    };
+    ocean(-640, -150, BAY_LAND.d0 - 400, BAY_LAND.d1 + 400); ocean(-150, 560, BAY_LAND.d1, BAY_LAND.d1 + 400);
+    ocean(-150, 560, BAY_LAND.d0 - 400, BAY_LAND.d0); ocean(BAY_LAND.x1, 560, BAY_LAND.d0, BAY_LAND.d1);
+    box('sand', -150, 420, -14, -6, BAY_LAND.d1, BAY_LAND.d1 + 300, 0x8a8070, 10);
+    box('sand', -150, 420, -14, -6, BAY_LAND.d0 - 300, BAY_LAND.d0, 0x8a8070, 10);
+    box('sand', BAY_LAND.x1, 420, -14, -6, BAY_LAND.d0, BAY_LAND.d1, 0x8a8070, 10);
+    addSolid(-150, -14, -BAY_LAND.d1 - 300, 420, -6, -BAY_LAND.d1, 'ground', { surf: 'sand' });
+    addSolid(-150, -14, -BAY_LAND.d0, 420, -6, -BAY_LAND.d0 + 300, 'ground', { surf: 'sand' });
+    addSolid(BAY_LAND.x1, -14, -BAY_LAND.d1, 420, -6, -BAY_LAND.d0, 'ground', { surf: 'sand' });
+
+    // ---- street furniture ----
+    const palm = (x, y, d, s = 1) => {
+      const v = BAY.palms[Math.floor(hsh(x, d) * 4)], yaw = hsh(d, x) * 6.283, k = s * (.9 + hsh(x + 1, d) * .25);
+      const m = M4(x, y, -d, k, k, k, 0, yaw, 0);
+      put('bark', v.trunk, 0xffffff, m); put('frond', v.fronds, 0xffffff, m);
+      const [tx, ty] = v.top, c = Math.cos(yaw), sn = Math.sin(yaw);
+      for (let i = 0; i < 3; i++) { const a = i * 2.1; put('trim', SPH, 0x6b4a22, M4(x + (tx * c + Math.cos(a) * .22) * k, y + (ty - .35) * k, -d + (-tx * sn + Math.sin(a) * .22) * k, .17 * k, .2 * k, .17 * k)); }
+      addSolid(x - .3, y, -d - .3, x + .3, y + v.h * k, -d + .3, 'hard');
+    };
+    const lamp = (x, d, y = .15) => { // an Art Deco street lamp: fluted post, a ring and a glowing globe
+      put('metal', CYL, 0x1f3b3a, M4(x, y + .3, -d, .2, .6, .2)); put('metal', CYL, 0x23403f, M4(x, y + 2.6, -d, .075, 4.6, .075));
+      put('metal', CYL, 0x1f3b3a, M4(x, y + 4.9, -d, .22, .12, .22)); put('neon', SPH, 0xfff0c0, M4(x, y + 5.25, -d, .3, .36, .3));
+      put('metal', CONE, 0x1f3b3a, M4(x, y + 5.72, -d, .2, .22, .2));
+      addSolid(x - .15, y, -d - .15, x + .15, y + 5, -d + .15, 'hard');
+    };
+    const heads = [];
+    const signal = (x, d, dir, ix, axis) => { // a traffic light on a mast arm reaching over the road; `dir` is the arm's direction [dx, dd]
+      put('metal', CYL, 0x2a2d33, M4(x, 3.3, -d, .13, 6.6, .13));
+      const L2 = 5.5, ax = x + dir[0] * L2 / 2, ad = d + dir[1] * L2 / 2;
+      put('metal', BOX, 0x2a2d33, M4(ax, 6.3, -ad, dir[0] ? L2 : .12, .12, dir[1] ? L2 : .12));
+      for (const t of [.55, 1]) {
+        const hx = x + dir[0] * L2 * t, hd = d + dir[1] * L2 * t;
+        put('trim', BOX, 0x3a3a2a, M4(hx, 5.6, -hd, .4, 1.15, .4));
+        [[0xff3a2a, .35], [0xffc23a, 0], [0x3aff6a, -.35]].forEach(([c, oy]) => put('neon', BOX, (c & 0x3f3f3f) | 0x101010, M4(hx, 5.6 + oy, -hd, .42, .22, .42)));
+        heads.push({ x: hx, z: -hd, ix, axis });
+      }
+      addSolid(x - .15, 0, -d - .15, x + .15, 6.6, -d + .15, 'hard');
+    };
+    const bench = (x, d, ry) => { put('trim', BOX, 0x8a5a3a, M4(x, .62, -d, 1.8, .08, .5, 0, ry, 0)); put('metal', BOX, 0x2a3a3a, M4(x, .38, -d, 1.7, .46, .08, 0, ry, 0)); };
+
+    // ---- Art Deco buildings ----
+    const G = 4.6, F = 3.3;
+    // one building on the lot [x0, x1] × [d0, d1]; `face` is the side of its entrance ('w', 'e', 's', 'n'), `open` the
+    // sides that look to a street (they get shop windows); `fl` floors above the tall ground floor
+    const building = (x0, x1, d0, d1, o) => {
+      const H = G + o.fl * F, wall = o.wall, trim = o.trim, neon = o.neon;
+      box('wall', x0, x1, 0, H, d0, d1, wall, 3.2);
+      addSolid(x0, 0, -d1, x1, H, -d0, 'hard');
+      const sides = {
+        w: { a0: d0, a1: d1, at: (u, out) => [x0 - out, u], ry: -Math.PI / 2, tr: Math.PI },
+        e: { a0: d0, a1: d1, at: (u, out) => [x1 + out, u], ry: Math.PI / 2, tr: Math.PI },
+        s: { a0: x0, a1: x1, at: (u, out) => [u, d0 - out], ry: 0, tr: Math.PI / 2 },
+        n: { a0: x0, a1: x1, at: (u, out) => [u, d1 + out], ry: Math.PI, tr: Math.PI / 2 },
+      };
+      // a box on a facade: [u0, u1] along it, [y0, y1] up, [o0, o1] out from the wall
+      const fbox = (s, key, u0, u1, y0, y1, o0, o1, col, tile) => {
+        const S = sides[s], [ax, ad] = S.at(u0, o0), [bx, bd] = S.at(u1, o1);
+        if (tile) box(key, Math.min(ax, bx), Math.max(ax, bx), y0, y1, Math.min(ad, bd), Math.max(ad, bd), col, tile);
+        else put(key, key === 'glass' ? bayWin(o.room) : BOX, col, M4((ax + bx) / 2, (y0 + y1) / 2, -(ad + bd) / 2, Math.abs(bx - ax) || .01, y1 - y0, Math.abs(bd - ad) || .01));
+      };
+      const finW = 1.2;
+      for (const s of ['w', 'e', 's', 'n']) {
+        const S = sides[s], len = S.a1 - S.a0, mid = (S.a0 + S.a1) / 2, front = s === o.face, street = o.open.includes(s);
+        // the ground floor: shop windows between pilasters on the street sides, a plain base elsewhere
+        fbox(s, 'trim', S.a0, S.a1, 0, .5, 0, .08, trim);
+        if (street) {
+          const bays = Math.max(1, Math.round(len / 4.2)), bw = len / bays;
+          for (let i = 0; i < bays; i++) {
+            const u0 = S.a0 + i * bw;
+            fbox(s, 'glass', u0 + .35, u0 + bw - .35, .5, G - .7, -.04, .02, front && i === bays >> 1 ? 0x9a8a80 : 0xd8d0c8);
+            fbox(s, 'trim', u0 - .2, u0 + .35, 0, G - .3, 0, .14, wall);
+          }
+          // the canopy over the pavement with a neon tube under its lip
+          fbox(s, 'trim', S.a0 + .4, S.a1 - .4, G - .55, G - .3, 0, front ? 2 : 1.2, trim);
+          fbox(s, 'neon', S.a0 + .5, S.a1 - .5, G - .62, G - .56, front ? 1.9 : 1.1, front ? 1.98 : 1.18, neon);
+        }
+        // floors: windows, a sill band and an eyebrow ledge over them (the classic shade of a Miami Beach hotel)
+        const nw = Math.max(1, Math.floor((len - 1.4) / 3.1)), ws = (len - 1.4) / nw;
+        for (let f = 0; f < o.fl; f++) {
+          const y = G + f * F;
+          for (let i = 0; i < nw; i++) {
+            const u = S.a0 + .7 + ws * (i + .5);
+            if (front && Math.abs(u - mid) < finW + .9) continue;
+            const tint = .72 + hsh(u + f, x0 + d0) * .28;
+            fbox(s, 'glass', u - .85, u + .85, y + .95, y + 2.55, -.04, .03, new T.Color(tint, tint * .97, tint * .93).getHex());
+          }
+          fbox(s, 'trim', S.a0 + .1, S.a1 - .1, y + .78, y + .92, 0, .1, trim);
+          if (o.balc && front) { // a continuous balcony along the front, like the deck of an ocean liner
+            fbox(s, 'trim', S.a0 + .7, S.a1 - .7, y - .05, y + .12, 0, 1.3, trim); fbox(s, 'wall', S.a0 + .7, S.a1 - .7, y + .12, y + .95, 1.18, 1.3, wall, 3.2);
+            fbox(s, 'trim', S.a0 + .65, S.a1 - .65, y + .95, y + 1.05, 1.12, 1.36, trim);
+          } else if (o.brow) fbox(s, 'trim', S.a0 + .2, S.a1 - .2, y + 2.62, y + 2.76, 0, .62, trim);
+        }
+        // the cornice and the parapet
+        fbox(s, 'trim', S.a0 - .1, S.a1 + .1, H - .2, H + .25, 0, .3, trim);
+        fbox(s, 'wall', S.a0, S.a1, H + .25, H + 1.1, -.3, 0, wall, 3.2);
+        fbox(s, 'trim', S.a0 - .05, S.a1 + .05, H + 1.1, H + 1.22, -.32, .04, trim);
+        if (front) {
+          // corner pilasters, a fin with the hotel's name in stacked neon letters, a stepped tower over the entrance
+          fbox(s, 'trim', S.a0, S.a0 + .6, .5, H + 1.6, 0, .22, trim); fbox(s, 'trim', S.a1 - .6, S.a1, .5, H + 1.6, 0, .22, trim);
+          const tw = Math.min(9, len * .38), top = H + 1.1;
+          [[tw, 2.6], [tw * .66, 1.8], [tw * .34, 1.4]].reduce((y, [w, h], i) => {
+            fbox(s, 'wall', mid - w / 2, mid + w / 2, y, y + h, -2.4 + i * .5, .25, wall, 3.2);
+            fbox(s, 'trim', mid - w / 2 - .08, mid + w / 2 + .08, y + h - .16, y + h, -2.45 + i * .5, .33, trim);
+            fbox(s, 'neon', mid - w / 2, mid + w / 2, y + h - .24, y + h - .18, .33, .38, neon);
+            return y + h;
+          }, top);
+          const fy0 = G + .3, fy1 = top + 3.5;
+          fbox(s, 'trim', mid - .28, mid + .28, fy0, fy1, 0, 1.5, trim);
+          for (const side of [-1, 1]) {
+            const sh = Math.min(fy1 - fy0 - .6, 12), [sx, sd] = S.at(mid + side * .3, .8), m = M4(sx, fy1 - .3 - sh / 2, -sd, 1.3, sh, 1, 0, S.tr + (side > 0 ? 0 : Math.PI), 0);
+            put('sign', baySignGeo(o.name, true), 0xffffff, m);
+          }
+          // the name again over the entrance, along the canopy
+          const [nx, nd] = S.at(mid, 2.02), wN = Math.min(len * .5, 7);
+          put('sign', baySignGeo(o.name, false), 0xffffff, M4(nx, G - .25 + wN / 16, -nd, wN, wN / 8, 1, 0, S.ry, 0));
+        }
+      }
+      // a round corner turret in bands of glass and stucco, with eyebrow rings and a neon crown (Streamline Moderne)
+      if (o.corner) {
+        const [cx, cd] = o.corner, rr = 2.7, top = H + 2.4, cyl = (key, r, y0, y1, col) => put(key, key === 'glass' ? CYL24G : CYL24, col, M4(cx, (y0 + y1) / 2, -cd, r, y1 - y0, r));
+        cyl('wall', rr, 0, top, wall);
+        cyl('glass', rr + .03, .5, G - .7, 0xc0c8d0);
+        for (let f = 0; f < o.fl; f++) { const y = G + f * F; cyl('glass', rr + .03, y + .95, y + 2.55, 0xa8b4c4); cyl('trim', rr + .55, y + 2.62, y + 2.76, trim); }
+        cyl('trim', rr + .2, top, top + .25, trim); cyl('neon', rr + .22, top - .3, top - .22, neon);
+        cyl('wall', rr * .62, top + .25, top + 1.6, wall); cyl('trim', rr * .66, top + 1.6, top + 1.8, trim);
+        put('trim', CONE, trim, M4(cx, top + 3.3, -cd, .5, 3, .5)); put('neon', SPH, neon, M4(cx, top + 4.9, -cd, .25, .25, .25));
+        addSolid(cx - rr, 0, -cd - rr, cx + rr, top, -cd + rr, 'hard');
+      }
+      // up on the roof: air conditioners and a water tank
+      const n = 1 + Math.floor(hsh(x0, d1) * 3);
+      for (let i = 0; i < n; i++) {
+        const rx = x0 + 2 + hsh(x0 + i, d0) * (x1 - x0 - 4), rd = d0 + 2 + hsh(d0 + i, x1) * (d1 - d0 - 4);
+        cube('metal', rx, H + .55, rd, 1.4, 1.1, 1, 0xc8ccd0);
+      }
+      if (o.fl > 3 && hsh(x1, d0) < .5) { put('metal', CYL, 0x9aa2aa, M4(x0 + 3, H + 2.4, -(d0 + 3), 1.2, 2.2, 1.2)); for (const a of [0, 1.6, 3.2, 4.8]) put('metal', CYL, 0x5a6066, M4(x0 + 3 + Math.cos(a) * 1, H + .65, -(d0 + 3) + Math.sin(a) * 1, .07, 1.3, .07)); }
+    };
+
+    // ---- the blocks: pavement around, lots of buildings inside ----
+    let nameI = 0;
+    BAY_COLS.forEach(([cx0, cx1], ci) => BAY_ROWS.forEach(([rd0, rd1], ri) => {
+      slab(cx0, cx1, rd0, rd1);
+      const end = ri === 0 || ri === BAY_ROWS.length - 1;
+      // trees and lamps along the kerbs, clear of the corners
+      const kerb = (x0, d0, x1, d1) => {
+        const len = Math.hypot(x1 - x0, d1 - d0), n = Math.floor((len - 10) / 11);
+        for (let i = 0; i <= n; i++) {
+          const t = (5 + i * (len - 10) / Math.max(1, n)) / len, x = lerp(x0, x1, t), d = lerp(d0, d1, t);
+          if (i % 2) lamp(x, d); else palm(x, .15, d);
+        }
+      };
+      kerb(cx0 + 1.3, rd0 + 1.3, cx0 + 1.3, rd1 - 1.3); kerb(cx1 - 1.3, rd0 + 1.3, cx1 - 1.3, rd1 - 1.3);
+      if (!end || ri === 0) kerb(cx0 + 6, rd1 - 1.3, cx1 - 6, rd1 - 1.3);
+      if (!end || ri === BAY_ROWS.length - 1) kerb(cx0 + 6, rd0 + 1.3, cx1 - 6, rd0 + 1.3);
+      if (end) { // the plazas at the ends of the island: palms in a row and benches
+        for (let x = cx0 + 8; x < cx1 - 6; x += 9) { palm(x, .15, (rd0 + rd1) / 2 + (hsh(x, rd0) - .5) * 4); bench(x + 4, (rd0 + rd1) / 2, 0); }
+        return;
+      }
+      // lots: two rows back to back (facing the avenues west and east), split along d
+      const ix0 = cx0 + 4, ix1 = cx1 - 4, id0 = rd0 + 4, id1 = rd1 - 4;
+      const split = ci === 0 ? ix0 + 22 : (ix0 + ix1) / 2;
+      for (const [lx0, lx1, face] of [[ix0, split, 'w'], [split, ix1, 'e']]) {
+        let d = id0;
+        while (d < id1 - 4) {
+          let len = 12 + Math.floor(R() * 4) * 3;
+          if (id1 - d - len < 10) len = id1 - d;
+          const open = [face]; if (d === id0) open.push('s'); if (d + len >= id1) open.push('n');
+          const oceanFront = ci === 0 && face === 'w', corner = open.length > 1 ? [face === 'w' ? lx0 : lx1, open.includes('s') ? d : d + len] : null;
+          if (!oceanFront && R() < .14) { // a little square with palms instead of a building
+            palm(lx0 + (lx1 - lx0) * .3, .15, d + len * .35); palm(lx0 + (lx1 - lx0) * .65, .15, d + len * .7); bench((lx0 + lx1) / 2, d + len / 2, Math.PI / 2);
+          } else {
+            const fl = oceanFront ? 3 + Math.floor(R() * 5) : len >= 15 && R() < .16 ? 8 + Math.floor(R() * 6) : 1 + Math.floor(R() * 4);
+            building(lx0, lx1, d, d + len, {
+              fl, face, open, wall: pick(BAY_WALL), trim: pick(BAY_TRIM), neon: pick(BAY_NEON), brow: R() < .75,
+              balc: oceanFront && R() < .4, corner: corner && fl >= 2 && R() < .55 ? corner : null,
+              name: nameI++ % BAY_NAMES.length, room: Math.floor(R() * 3),
+            });
+          }
+          d += len;
+        }
+      }
+    }));
+    // ---- the promenade: two rows of palms, lamps and benches along the beach ----
+    for (let d = BAY_LAND.d0 + 6; d < BAY_LAND.d1 - 4; d += 10) {
+      palm(-109, .15, d + (hsh(d, 1) - .5) * 2); palm(-100.8, .15, d + 5);
+      if (Math.round(d / 10) % 2) { lamp(-104.5, d + 2.5); bench(-104.5, d + 6, Math.PI / 2); }
+    }
+    // ---- the beach: lifeguard towers in pastel colours, umbrellas and loungers ----
+    const tower = (x, d, col) => {
+      for (const [ox, od] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) put('trim', BOX, 0xf3efe6, M4(x + ox, 1.2, -d - od, .18, 2.4, .18));
+      box('trim', x - 1.6, x + 1.6, 2.4, 2.6, d - 1.6, d + 1.6, 0xf3efe6);
+      box('trim', x - 1.3, x + 1.3, 2.6, 4.6, d - 1.3, d + 1.3, col);
+      for (const y of [3.1, 3.7]) box('trim', x - 1.32, x + 1.32, y, y + .22, d - 1.32, d + 1.32, 0xfbf8f2);
+      put('trim', CONE, 0xfbf8f2, M4(x, 5.3, -d, 2.2, 1.4, 2.2, 0, Math.PI / 4, 0));
+      put('trim', BOX, 0xf3efe6, M4(x + 2.6, 1.3, -d, 3.6, .12, 1, 0, 0, -.62));
+      put('neon', BOX, 0xff4a3a, M4(x - 1.31, 4.2, -d, .02, .3, .6));
+      addSolid(x - 1.6, 0, -d - 1.6, x + 1.6, 4.6, -d + 1.6, 'hard');
+    };
+    tower(-131, 30, 0xf6b8c8); tower(-131, 110, 0x93ddd6); tower(-131, 190, 0xfbeaa4);
+    for (let d = BAY_LAND.d0 + 10; d < BAY_LAND.d1 - 10; d += 7) {
+      if (Math.abs(d - 30) < 8 || Math.abs(d - 110) < 8 || Math.abs(d - 190) < 8) continue;
+      const x = -124 + (hsh(d, 7) - .5) * 4, col = pick([0xff6a5a, 0x3ac8d8, 0xffd04a, 0xff8fc0, 0xf5f2ea]);
+      put('metal', CYL, 0xf0f0f0, M4(x, 1.2, -d, .05, 2.4, .05));
+      put('trim', CONE, col, M4(x, 2.45, -d, 1.6, .5, 1.6, 0, hsh(x, d), 0));
+      for (const s of [-1, 1]) put('trim', BOX, 0xf8f6f0, M4(x + 1.1, .3, -d - s * .9, 1.9, .14, .65, 0, 0, -.12));
+    }
+
+    // ---- streets: double yellow centre lines, dashed lanes, crosswalks and stop lines at every crossing ----
+    const dVals = BAY_ROWS.map(([a, b]) => [a, b]);
+    BAY_AVE.forEach(([x0, x1]) => {
+      const cx = (x0 + x1) / 2;
+      for (const [a, b] of dVals) {
+        const a1 = a + (a > BAY_LAND.d0 ? 4 : 0), b1 = b - (b < BAY_LAND.d1 ? 4 : 0);
+        mark(cx - .28, cx - .14, a1, b1, 0xf2c23a); mark(cx + .14, cx + .28, a1, b1, 0xf2c23a);
+        for (let d = a1 + 1; d < b1 - 3; d += 6) { mark(cx - 3.08, cx - 2.92, d, d + 3); mark(cx + 2.92, cx + 3.08, d, d + 3); }
+        if (a > BAY_LAND.d0) { mark(x0 + .3, cx, a + 3.6, a + 4); for (let x = x0 + .6; x < x1 - .5; x += 1.2) mark(x, x + .6, a + .4, a + 3.2); }
+        if (b < BAY_LAND.d1) { mark(cx, x1 - .3, b - 4, b - 3.6); for (let x = x0 + .6; x < x1 - .5; x += 1.2) mark(x, x + .6, b - 3.2, b - .4); }
+      }
+    });
+    BAY_ST.forEach(([d0, d1]) => {
+      const cd = (d0 + d1) / 2;
+      for (const [a, b] of BAY_COLS) {
+        mark(a + 4, b - 4, cd - .28, cd - .14, 0xf2c23a); mark(a + 4, b - 4, cd + .14, cd + .28, 0xf2c23a);
+        for (let x = a + 5; x < b - 7; x += 6) { mark(x, x + 3, cd - 3.08, cd - 2.92); mark(x, x + 3, cd + 2.92, cd + 3.08); }
+        mark(a + 3.6, a + 4, cd, d1 - .3); mark(b - 4, b - 3.6, d0 + .3, cd);
+        for (let d = d0 + .6; d < d1 - .5; d += 1.2) { mark(a + .4, a + 3.2, d, d + .6); mark(b - 3.2, b - .4, d, d + .6); }
+      }
+    });
+    // traffic lights on two corners of every crossing
+    BAY_AVE.forEach(([x0, x1], i) => BAY_ST.forEach(([d0, d1], j) => {
+      signal(x1 + .9, d0 - .9, [-1, 0], i * 8 + j, 0); signal(x0 - .9, d1 + .9, [0, -1], i * 8 + j, 1);
+    }));
+
+    // ---- across the bay: the downtown skyline, glass towers on a strip of land ----
+    box('walk', 200, 330, -6, .4, -40, 330, 0xd8d2c8, 8);
+    for (let i = 0; i < 30; i++) {
+      const d = -30 + i * 12 + R() * 6, x = 215 + R() * 95, w = 12 + R() * 14, dd = 12 + R() * 12, h = 35 + R() * 120 * (1 - Math.abs(i - 15) / 22);
+      const glassCol = pick([0x7a9ab8, 0x8aa6c0, 0x6a8aa8, 0xa0b4c8, 0x9ab0b8]);
+      put('tower', BOX, glassCol, M4(x, h / 2, -d, w, h, dd));
+      for (let y = 4; y < h; y += 12) put('trim', BOX, 0xe8e4dc, M4(x, y, -d, w + .3, .6, dd + .3));
+      put('trim', BOX, 0xd8d4cc, M4(x, h + 1.5, -d, w * .7, 3, dd * .7));
+      if (R() < .4) put('neon', BOX, pick(BAY_NEON), M4(x, h + 3.1, -d, w * .72, .2, dd * .72));
+    }
+
+    // ---- build the merged meshes ----
+    const shadowless = { road: 1, walk: 1, sand: 1, mark: 1, neon: 1, sign: 1, curb: 1, tower: 1 };
+    for (const k in mg) for (const m of mg[k].build(MT[k])) {
+      m.receiveShadow = k !== 'neon' && k !== 'sign'; m.castShadow = !shadowless[k];
+      if (k === 'sign') m.renderOrder = 2;
+      L.group.add(m);
+    }
+    B.star('bay.tower', -131, 6.6, 110);
+    ISL.bay = { cars: [], heads, lamps: null, t: 0, folk: [], folkPlan: folkPlan(), cops: [], want: { lv: 0, heat: 0, lost: 0, newT: 0 }, bust: 0 };
+    bayLampsBuild(); bayTraffic(); folkLib();
+  }
+  // ---- the traffic lights: every crossing runs its own cycle (the avenue green, amber, the street green, amber), the
+  // crossings one after another a little later so a car let through meets a green wave ----
+  const BAY_CYCLE = 24, BAY_GREEN = 10, BAY_AMBER = 2;
+  function bayLight(ix, axis, t) { // 'g', 'a' or 'r' for the avenue (axis 0) or the street (axis 1) at crossing ix
+    const k = (t + (ix >> 3) * 3 + (ix & 7) * 5) % BAY_CYCLE, a = axis ? k - BAY_GREEN - BAY_AMBER : k;
+    return a >= 0 && a < BAY_GREEN ? 'g' : a >= BAY_GREEN && a < BAY_GREEN + BAY_AMBER ? 'a' : 'r';
+  }
+  function bayLampsBuild() {
+    const B2 = ISL.bay, n = B2.heads.length;
+    const m = new T.InstancedMesh(BOX, new T.MeshBasicMaterial({ toneMapped: false }), n);
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false;
+    m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    L.group.add(m); B2.lamps = m;
+  }
+  const BAY_LAMP = { g: [new T.Color(0x3aff6a).multiplyScalar(1.6), -.35], a: [new T.Color(0xffc23a).multiplyScalar(1.6), 0], r: [new T.Color(0xff3a2a).multiplyScalar(1.6), .35] };
+  function bayLamps() {
+    const B2 = ISL.bay, m = B2.lamps, M = new T.Matrix4();
+    B2.heads.forEach((h, i) => {
+      const [c, oy] = BAY_LAMP[bayLight(h.ix, h.axis, B2.t)];
+      m.setMatrixAt(i, M.makeScale(.44, .24, .44).setPosition(h.x, 5.6 + oy, h.z)); m.setColorAt(i, c);
+    });
+    m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+  }
+  // ---- the traffic: cars on loops round one or more blocks. A loop that turns right at every corner keeps to the
+  // kerb-side lane, one that turns left keeps to the inner lane; both drive on the right ----
+  const BAY_CARS = ['sport', 'gtr', 'camaro', 'challenger', 'ae86', 'delorean', 'rx7', 'cybertruck', 'aventador'];
+  const BAY_LOOPS = [ // [west avenue, east avenue, south street, north street, clockwise]
+    [0, 1, 0, 1, 1], [0, 1, 1, 2, 1], [0, 1, 2, 3, 1], [1, 2, 0, 1, 1], [1, 2, 1, 2, 1], [1, 2, 2, 3, 1],
+    [0, 2, 0, 3, 1], [0, 1, 0, 3, 0], [1, 2, 0, 3, 0], [0, 2, 1, 2, 0], [0, 2, 0, 2, 0], [0, 1, 1, 3, 0],
+  ];
+  function bayRoute([i0, i1, j0, j1, cw]) {
+    const ax = (i) => (BAY_AVE[i][0] + BAY_AVE[i][1]) / 2, sd = (j) => (BAY_ST[j][0] + BAY_ST[j][1]) / 2;
+    const off = cw ? 4.5 : 1.5, r = cw ? 4.5 : 8;
+    // the corners in the order driven ([x, d]); for a clockwise loop: up the west avenue, along the north street,
+    // down the east avenue, back along the south street
+    const C = cw ? [[ax(i0) + off, sd(j0) + off], [ax(i0) + off, sd(j1) - off], [ax(i1) - off, sd(j1) - off], [ax(i1) - off, sd(j0) + off]]
+      : [[ax(i1) + off, sd(j0) - off], [ax(i1) + off, sd(j1) + off], [ax(i0) - off, sd(j1) + off], [ax(i0) - off, sd(j0) - off]];
+    const pts = [], n = C.length;
+    for (let k = 0; k < n; k++) { // a straight up to the next corner, then a curve round it (a quadratic through the corner)
+      const P0 = C[k], P1 = C[(k + 1) % n], P2 = C[(k + 2) % n];
+      const l01 = Math.hypot(P1[0] - P0[0], P1[1] - P0[1]), l12 = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]);
+      const ux = (P1[0] - P0[0]) / l01, ud = (P1[1] - P0[1]) / l01, vx = (P2[0] - P1[0]) / l12, vd = (P2[1] - P1[1]) / l12;
+      const a = [P0[0] + ux * r, P0[1] + ud * r], b = [P1[0] - ux * r, P1[1] - ud * r], c = [P1[0] + vx * r, P1[1] + vd * r];
+      const ls = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let t = 0; t < ls; t += 1) pts.push([a[0] + (b[0] - a[0]) * t / ls, a[1] + (b[1] - a[1]) * t / ls]);
+      const steps = Math.ceil(r * 1.6);
+      for (let q = 0; q < steps; q++) { const t = q / steps, u = 1 - t; pts.push([u * u * b[0] + 2 * u * t * P1[0] + t * t * c[0], u * u * b[1] + 2 * u * t * P1[1] + t * t * c[1]]); }
+    }
+    // resampled every metre, with heading, curvature (for the speed in the bends) and the stop lines before each crossing
+    const P = [];
+    let s = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [x, d] = pts[k], [nx, nd] = pts[(k + 1) % pts.length], l = Math.hypot(nx - x, nd - d) || 1;
+      P.push({ x, z: -d, tx: (nx - x) / l, tz: -(nd - d) / l, s }); s += l;
+    }
+    const total = s, stops = [];
+    for (let k = 0; k < P.length; k++) {
+      const p = P[k], q = P[(k + P.length - 3) % P.length];
+      p.k = Math.abs(Math.atan2(p.tx * q.tz - p.tz * q.tx, p.tx * q.tx + p.tz * q.tz)) / Math.max(.5, p.s - q.s || 3);
+      const at = (pp) => { for (let i = 0; i < BAY_AVE.length; i++) for (let j = 0; j < BAY_ST.length; j++) if (pp.x > BAY_AVE[i][0] && pp.x < BAY_AVE[i][1] && -pp.z > BAY_ST[j][0] && -pp.z < BAY_ST[j][1]) return i * 8 + j; return -1; };
+      const here = at(p), prev = at(P[(k + P.length - 1) % P.length]);
+      if (here >= 0 && prev !== here) stops.push({ s: (p.s - 4.2 + total) % total, ix: here, axis: Math.abs(p.tz) > Math.abs(p.tx) ? 0 : 1 });
+    }
+    for (const p of P) p.v = Math.min(12.5, Math.sqrt(3.2 / Math.max(p.k, 1e-3)));
+    for (let pass = 0; pass < 2; pass++) for (let k = P.length - 1; k >= 0; k--) { const nx = P[(k + 1) % P.length]; P[k].v = Math.min(P[k].v, Math.sqrt(nx.v * nx.v + 2 * 4 * 1)); }
+    return { P, total, stops };
+  }
+  function bayAt(rt, s) {
+    s = ((s % rt.total) + rt.total) % rt.total;
+    const P = rt.P, i = Math.min(P.length - 1, Math.floor(s / rt.total * P.length));
+    let k = i; while (k > 0 && P[k].s > s) k--; while (k < P.length - 1 && P[k + 1].s <= s) k++;
+    const a = P[k], b = P[(k + 1) % P.length], t = clamp((s - a.s) / Math.max(.01, (k + 1 < P.length ? b.s : rt.total) - a.s), 0, 1);
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: a.tx, tz: a.tz, v: a.v, i: k };
+  }
+  function bayTraffic() {
+    const B2 = ISL.bay, r = rng(1601);
+    B2.routes = BAY_LOOPS.map(bayRoute);
+    B2.routes.forEach((rt, ri) => {
+      const n = Math.max(1, Math.round(rt.total / 110));
+      for (let k = 0; k < n; k++) {
+        const id = BAY_CARS[Math.floor(r() * BAY_CARS.length)], g = rideModel(id);
+        g.rotation.order = 'YXZ'; L.group.add(g);
+        B2.cars.push({ g, rt, s: (k + r() * .4) * rt.total / n, spd: 0, hw: RIDES[id].hw || 1, stuck: 0, ghost: 0 });
+      }
+    });
+  }
+  // speeds: a car keeps to its bends' limits, stops before a red or amber light, keeps its distance to anything in front
+  // (another car, the hero) and, stuck for long with nothing red ahead, slips through (so two cars can never lock)
+  function bayUpdate(dt) {
+    const B2 = ISL.bay; if (!B2) return;
+    B2.t += dt; bayLamps();
+    const cars = B2.cars, hx = P.pos.x, hz = P.pos.z;
+    for (const c of cars) {
+      const rt = c.rt, p = bayAt(rt, c.s);
+      let want = bayAt(rt, c.s + 6).v;
+      for (const st of rt.stops) {
+        const ds = (st.s - c.s + rt.total) % rt.total;
+        if (ds > 40) continue;
+        const L2 = bayLight(st.ix, st.axis, B2.t);
+        if (L2 === 'r' || (L2 === 'a' && ds > 6)) want = Math.min(want, ds < .4 ? 0 : Math.sqrt(2 * 5 * Math.max(0, ds - .4)));
+      }
+      let block = Infinity;
+      const probe = (ox, oz, gap) => {
+        const dx = ox - p.x, dz = oz - p.z, ahead = dx * p.tx + dz * p.tz, side = Math.abs(dx * p.tz - dz * p.tx);
+        if (ahead > 0 && ahead < 16 && side < 2.2) block = Math.min(block, ahead - gap);
+      };
+      if (c.ghost <= 0) { for (const o of cars) if (o !== c) probe(o.g.position.x, o.g.position.z, 5.2); for (const o of B2.cops) probe(o.g.position.x, o.g.position.z, 5.2); }
+      if (Math.abs(P.pos.y - .2) < 3) probe(hx, hz, P.veh ? 5.4 : 3.2);
+      for (const f of B2.folk) if (f.o.position.y < .1) probe(f.o.position.x, f.o.position.z, 3.4); // people out on the road
+      if (block < Infinity) want = Math.min(want, Math.max(0, block) * 1.3);
+      c.stuck = want < .3 && c.spd < .3 ? c.stuck + dt : 0;
+      if (c.stuck > 6) { c.ghost = 2; c.stuck = 0; } if (c.ghost > 0) c.ghost -= dt;
+      c.spd = want > c.spd ? Math.min(want, c.spd + 3 * dt) : Math.max(want, c.spd - 9 * dt);
+      c.s = (c.s + c.spd * dt) % rt.total;
+      const q = bayAt(rt, c.s), back = bayAt(rt, c.s - 2.4), yaw = Math.atan2(q.x - back.x, q.z - back.z);
+      c.g.position.set(q.x, 0, q.z); c.g.rotation.y = yaw;
+      const far = (c.g.position.x - camera.position.x) ** 2 + (c.g.position.z - camera.position.z) ** 2 > 170 * 170;
+      c.g.visible = !far;
+      if (!far) spinRide(c.g, dt, 1);
+    }
+    bayHits(dt, B2.cars); folkUpdate(dt); copsUpdate(dt); bayHud(dt);
+  }
+  // the hero against the traffic: pushed out of a car's box; on foot, a car going at speed knocks him over
+  function bayHits(dt, cars) {
+    const B2 = ISL.bay, cops = cars === B2.cops;
+    if (!cops) { B2.bumpT = (B2.bumpT || 0) - dt; B2.ramT = (B2.ramT || 0) - dt; }
+    if (G.state !== 'playing') return;
+    const hr = P.veh ? (P.veh.hw || 1) : .45;
+    for (const c of cars) {
+      const g = c.g, fx = Math.sin(g.rotation.y), fz = Math.cos(g.rotation.y);
+      const dx = P.pos.x - g.position.x, dz = P.pos.z - g.position.z, lz = dx * fx + dz * fz, lx = dx * fz - dz * fx;
+      const ex = c.hw + hr - Math.abs(lx), ez = 2.3 + hr - Math.abs(lz);
+      if (ex <= 0 || ez <= 0 || P.pos.y > 1.6) continue;
+      let px = 0, pz = 0;
+      if (ex < ez) { const k = Math.sign(lx) * ex; px = fz * k; pz = -fx * k; } else { const k = Math.sign(lz) * ez; px = fx * k; pz = fz * k; }
+      if (freeAt(P.pos.x + px, P.pos.y, P.pos.z + pz)) { P.pos.x += px; P.pos.z += pz; }
+      const l = Math.hypot(px, pz) || 1, into = -(P.vel.x * px + P.vel.z * pz) / l;
+      if (into > 0) { P.vel.x += px / l * into; P.vel.z += pz / l * into; }
+      if (!P.veh && c.spd > 4 && P.inv <= 0) { // knocked flying, no harm done
+        P.vel.x = fx * c.spd * .9 + px / l * 3; P.vel.z = fz * c.spd * .9 + pz / l * 3; P.vel.y = 7; P.onGround = false; P.inv = 1; P.hurtT = .6;
+        Snd.sfx.yelp(); G.shake = Math.max(G.shake, .3);
+      }
+      if (cops && P.veh && Math.hypot(P.vel.x, P.vel.z) > 6 && B2.ramT <= 0) { B2.ramT = 3; bayCrime('cop'); } // rammed a patrol car
+      c.spd *= P.veh ? .5 : .2;
+      if (B2.bumpT <= 0) { B2.bumpT = .5; Snd.sfx.bump(); G.shake = Math.max(G.shake, .12); }
+    }
+  }
+
+  // ---- the people of the bay: two base bodies (his with three hairstyles, hers with two), dressed by a shader from
+  // where each point of the body is at rest (its height and how far out from the middle), walking round the blocks,
+  // strolling and jogging on the promenade, standing about, dancing and lying in the sun on the beach. Each is one
+  // skinned mesh (body and hair merged). A car at speed knocks them flying; they lie a while and get up again ----
+  const FOLK = { lib: null, wait: null, failed: false };
+  const FOLK_CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', jog: 'Jog_Fwd_Loop', run: 'Sprint_Loop', talk: 'Idle_Talking_Loop', sit: 'Sitting_Idle_Loop',
+    dance: 'Dance_Loop', fall: 'Death01', hit: 'Hit_Chest' };
+  const FOLK_PACE = { walk: 1.25, jog: 3.1, run: 5.2 }; // the speeds the clips step at (m/s)
+  function folkLib() {
+    if (FOLK.wait) return FOLK.wait;
+    return FOLK.wait = charKit().then((kit) => Promise.all(['folk_m', 'folk_f', 'folk_anims'].map((f) => kit.loader.loadAsync('models/chars/' + f + '.glb')))
+      .then(([m, f, a]) => {
+        FOLK.lib = { clone: kit.clone, bodies: [folkBody(m), folkBody(f)], clips: a.animations };
+        FOLK.clips = {}; for (const k in FOLK_CLIPS) FOLK.clips[k] = a.animations.find((c) => c.name === FOLK_CLIPS[k]);
+      }))
+      .catch((e) => { FOLK.failed = true; console.warn('folk', e); });
+  }
+  // a component of an attribute, whatever it is stored as (the packer leaves them normalised integers)
+  const folkC = (a, i, c) => c === 0 ? a.getX(i) : c === 1 ? a.getY(i) : c === 2 ? a.getZ(i) : a.getW(i);
+  function folkMerge(geos) {
+    const out = new T.BufferGeometry();
+    let nv = 0, ni = 0;
+    for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
+    for (const n of ['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight']) {
+      const sz = geos[0].attributes[n].itemSize, arr = n === 'skinIndex' ? new Uint16Array(nv * sz) : new Float32Array(nv * sz);
+      let o = 0;
+      for (const g of geos) { const a = g.attributes[n]; for (let i = 0; i < a.count; i++) for (let c = 0; c < sz; c++) arr[o++] = folkC(a, i, c); }
+      out.setAttribute(n === 'color' ? 'region' : n, new T.BufferAttribute(arr, sz));
+    }
+    const idx = new Uint32Array(ni);
+    let o = 0, base = 0;
+    for (const g of geos) { for (let i = 0; i < g.index.count; i++) idx[o++] = g.index.getX(i) + base; base += g.attributes.position.count; }
+    out.setIndex(new T.BufferAttribute(idx, 1));
+    return shared(out);
+  }
+  // one body file: the bare body (hair meshes taken off) to clone, and the body merged with each hairstyle
+  function folkBody(g) {
+    const ms = []; g.scene.traverse((o) => { if (o.isSkinnedMesh) ms.push(o); });
+    const body = ms.find((m) => !/^Hair/.test(m.name)), hairs = ms.filter((m) => m !== body);
+    for (const h of hairs) h.removeFromParent();
+    return { scene: g.scene, map: body.material.map, geos: Object.fromEntries(hairs.map((h) => [h.name.replace('Hair_', ''), folkMerge([body.geometry, h.geometry])])) };
+  }
+  // the clothes: shoes below cut.x of the height, trousers between cut.y and cut.w, the top between top.x and top.y
+  // (higher over the shoulders) out to cut.z from the middle (the sleeves); the bodies' own dark swimwear gets `swim`
+  function folkMat(map, o) {
+    const m = new T.MeshStandardMaterial({ map, roughness: .78, metalness: 0 });
+    const u = {
+      uShirt: { value: new T.Color(o.shirt) }, uPants: { value: new T.Color(o.pants) }, uShoe: { value: new T.Color(o.shoe) },
+      uHair: { value: new T.Color(o.hair) }, uSwim: { value: new T.Color(o.swim) }, uSkin: { value: new T.Color().setRGB(...o.skin) },
+      uCut: { value: new T.Vector4(o.shoeH, o.lo, o.sleeve, o.waist) }, uTop: { value: new T.Vector2(o.topLo, o.top) },
+    };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 region; varying vec3 vRegion;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRegion = region;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vRegion; uniform vec3 uShirt, uPants, uShoe, uHair, uSwim, uSkin; uniform vec4 uCut; uniform vec2 uTop;`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 tx = diffuseColor.rgb; float h = vRegion.x, w = vRegion.y, lum = dot(tx, vec3(.3, .59, .11));
+          float fold = clamp(.5 + lum * 1.4, .55, 1.08); // the folds and shading of the painted body show through the cloth
+          vec3 c = tx * uSkin;
+          if (lum < .07 && h > .38 && h < .8) c = uSwim * (.75 + lum * 4.);
+          if (vRegion.z > .5) c = uHair * (.7 + .8 * lum);
+          else if (h < uCut.x) c = uShoe * fold;
+          else if (h >= uTop.x && h < uTop.y + (w > .09 ? .06 : 0.) && (h < .71 || w < uCut.z)) c = uShirt * fold; // the arms (out level at rest) up to the sleeves
+          else if (h > uCut.y && h < uCut.w) c = uPants * fold;
+          diffuseColor.rgb = c;
+        }`);
+    };
+    m.customProgramCacheKey = () => 'folk';
+    return m;
+  }
+  const FOLK_SKIN = [[1, .93, .88], [.92, .78, .68], [.74, .56, .44], [.52, .37, .28], [.36, .25, .19], [1.04, .96, .9]];
+  const FOLK_HAIR = [0x1a1410, 0x2e1f14, 0x4a3020, 0x7a5232, 0xc8a060, 0x8a3a1c, 0x9a948c];
+  const FOLK_TEE = [0xf7f3ea, 0xff8fb0, 0x46c8d0, 0xffd45a, 0x7fd68a, 0xff7a5a, 0x2a2e3a, 0x6a8ad8, 0xe8e0f8, 0xf59ad0];
+  const FOLK_BOT = [0xd8c8a4, 0xf2efe6, 0x3a5a8a, 0x2a3040, 0x5a6a48, 0x8a6a50, 0x30a0b0, 0xf28aa8];
+  const FOLK_SHOE = [0xf4f4f0, 0x22242a, 0x8a5a3a, 0xd84a3a, 0x3a6ad8];
+  const FOLK_SWIM = [0xff4a7a, 0x22c8d8, 0xffd23a, 0xff7a2a, 0x3a5ae8, 0xf4f4f0, 0x2a2a30];
+  // an outfit for a body (0 him, 1 her): for the streets, or for the beach
+  function folkOutfit(r, she, beach) {
+    const pk = (a) => a[Math.floor(r() * a.length)];
+    const o = { skin: pk(FOLK_SKIN), hair: pk(FOLK_HAIR), shirt: pk(FOLK_TEE), pants: pk(FOLK_BOT), shoe: pk(FOLK_SHOE), swim: pk(FOLK_SWIM),
+      shoeH: .055, lo: .3, sleeve: .33, waist: .54, topLo: .52, top: .8 };
+    if (beach) { // trunks or a bikini, barefoot, now and then an open shirt or a top
+      o.shoeH = r() < .5 ? 0 : .045; o.shoe = pk([0x2a2a30, 0xff6a3a, 0x3ac8d8]);
+      o.topLo = 2; o.lo = she ? 2 : .43; o.waist = she ? 0 : .535; o.pants = o.swim;
+      if (r() < .25) { o.topLo = .6; o.top = .8; o.sleeve = she ? .19 : .33; }
+    } else if (she) {
+      const k = r();
+      if (k < .3) { o.topLo = .62; o.sleeve = .19; o.lo = .3; } // a crop top and shorts
+      else if (k < .55) { o.topLo = .3; o.sleeve = .19; o.lo = 2; o.pants = o.shirt; } // a sundress
+      else if (k < .75) { o.sleeve = .33; o.lo = .055; } // a tee and long trousers
+      else { o.sleeve = .19; o.lo = .27; } // a vest and a skirt
+    } else {
+      const k = r();
+      o.sleeve = k < .2 ? .19 : k < .8 ? .33 : .74;
+      if (r() < .35) o.lo = .055;
+    }
+    return o;
+  }
+  const folkHsh = (x, d) => { const s = Math.sin(x * 12.9898 + d * 78.233) * 43758.5453; return s - Math.floor(s); }; // as the builder's
+  // a closed path through corners [x, z], measured
+  function folkLoop(pts) {
+    const P = [], n = pts.length; let s = 0;
+    for (let k = 0; k < n; k++) {
+      const [x, z] = pts[k], [nx, nz] = pts[(k + 1) % n], l = Math.hypot(nx - x, nz - z);
+      P.push({ x, z, tx: (nx - x) / l, tz: (nz - z) / l, s, l }); s += l;
+    }
+    return { P, total: s };
+  }
+  function folkAt(rt, s, out) {
+    s = ((s % rt.total) + rt.total) % rt.total;
+    let k = 0; while (k < rt.P.length - 1 && rt.P[k + 1].s <= s) k++;
+    const p = rt.P[k], t = s - p.s;
+    out.x = p.x + p.tx * t; out.z = p.z + p.tz * t; out.tx = p.tx; out.tz = p.tz;
+    return out;
+  }
+  const folkRect = (x0, x1, d0, d1) => folkLoop([[x0, -d0], [x1, -d0], [x1, -d1], [x0, -d1]]);
+  // who is where: [kind, route or spot, ...]; made once per visit, before the models are in
+  function folkPlan() {
+    const r = rng(1602), out = [], keep = [.45, .7, 1, 1][quality] || 1; // fewer people at the lower qualities
+    const add = (o) => { if (r() < keep) out.push(o); };
+    // the pavements round each block, both ways round, each keeping to its right
+    BAY_COLS.forEach(([x0, x1]) => BAY_ROWS.forEach(([d0, d1], ri) => {
+      const rt = folkRect(x0 + 2.6, x1 - 2.6, d0 + 2.6, d1 - 2.6), end = ri === 0 || ri === BAY_ROWS.length - 1;
+      for (let k = 0, n = end ? 3 : 7; k < n; k++) add({ kind: 'walk', rt, s: r() * rt.total, dir: r() < .5 ? 1 : -1, v: 1.05 + r() * .4 });
+      const rt2 = folkRect(x0 + 3.4, x1 - 3.4, d0 + 3.4, d1 - 3.4);
+      for (let g = 0, ng = end ? 0 : 1 + Math.floor(r() * 2); g < ng; g++) { // two or three talking by a shop window
+        const s = r() * rt2.total, n = r() < .3 ? 3 : 2;
+        for (let k = 0; k < n; k++) add({ kind: 'stand', rt: rt2, s: s + (k - (n - 1) / 2) * .95, face: k ? -1 : 1, talk: true });
+      }
+    }));
+    // the promenade: strollers, joggers, and people on the benches (they look out to sea)
+    const prom = folkLoop([[-106.8, -(BAY_LAND.d0 + 3)], [-106.8, -(BAY_LAND.d1 - 3)], [-102.6, -(BAY_LAND.d1 - 3)], [-102.6, -(BAY_LAND.d0 + 3)]]);
+    for (let k = 0; k < 14; k++) add({ kind: 'walk', rt: prom, s: r() * prom.total, dir: 1, v: 1 + r() * .45 });
+    for (let k = 0; k < 4; k++) add({ kind: 'jog', rt: prom, s: r() * prom.total, dir: r() < .5 ? 1 : -1, v: 2.8 + r() * .6, beach: r() < .5 });
+    for (let d = BAY_LAND.d0 + 6; d < BAY_LAND.d1 - 4; d += 10) if (Math.round(d / 10) % 2 && r() < .55) {
+      add({ kind: 'sit', x: -104.9, z: -(d + 6) + (r() - .5) * .8, y: .21, yaw: -Math.PI / 2 }); // the clip sits a little behind its feet
+    }
+    // the beach: joggers by the water, people standing about and dancing, people on the loungers
+    const shore = folkLoop([[-146, -(BAY_LAND.d0 + 2)], [-146, -(BAY_LAND.d1 - 2)], [-143.5, -(BAY_LAND.d1 - 2)], [-143.5, -(BAY_LAND.d0 + 2)]]);
+    for (let k = 0; k < 4; k++) add({ kind: 'jog', rt: shore, s: r() * shore.total, dir: 1, v: 2.7 + r() * .7, beach: true });
+    for (let k = 0; k < 9; k++) {
+      let d = BAY_LAND.d0 + 8 + r() * (BAY_LAND.d1 - BAY_LAND.d0 - 16);
+      if ([30, 110, 190].some((t) => Math.abs(d - t) < 6)) d += 12;
+      const x = -136 + r() * 7, n = 1 + Math.floor(r() * 3), dance = r() < .3, a0 = r() * 6.28;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + i * 6.28 / n, px = x + Math.cos(a) * (n > 1 ? .75 : 0), pd = d + Math.sin(a) * (n > 1 ? .75 : 0);
+        add({ kind: dance ? 'dance' : 'stand', x: px, z: -pd, y: .05, yaw: Math.atan2(x - px, -d + pd) + (n > 1 ? 0 : r() * 6.28), talk: !dance && n > 1 && i === 0, beach: true });
+      }
+    }
+    for (let d = BAY_LAND.d0 + 10; d < BAY_LAND.d1 - 10; d += 7) {
+      if (Math.abs(d - 30) < 8 || Math.abs(d - 110) < 8 || Math.abs(d - 190) < 8) continue;
+      const x = -124 + (folkHsh(d, 7) - .5) * 4;
+      for (const s of [-1, 1]) if (r() < .3) add({ kind: 'sit', x: x + 1.25, z: -d - s * .9, y: -.06, yaw: -Math.PI / 2, beach: true });
+    }
+    return out;
+  }
+  // the models in, a few a frame: each planned person gets a clone of a body, a hairstyle, an outfit and a mixer
+  function folkSpawn(n) {
+    const B2 = ISL.bay, lib = FOLK.lib, r = B2.folkR || (B2.folkR = rng(1603));
+    const mats = FOLK.mats || (FOLK.mats = [0, 1].map((she) => [0, 1].map((beach) => Array.from({ length: 9 }, () => folkMat(lib.bodies[she].map, folkOutfit(r, she, beach))))));
+    for (const f of B2.folkPlan.slice(B2.folk.length, B2.folk.length + n)) {
+      const she = r() < .5 ? 1 : 0, body = lib.bodies[she], hk = Object.keys(body.geos);
+      const p = Object.assign(folkMake(body, body.geos[hk[Math.floor(r() * hk.length)]], mats[she][f.beach ? 1 : 0][Math.floor(r() * 9)], .94 + r() * .12),
+        { y: f.y || 0, yaw: f.yaw || 0 }, f);
+      if (p.rt) p.lat = p.kind === 'stand' ? 0 : (.35 + r() * .4) * (p.dir || 1);
+      p.home = p.kind; folkPlay(p, p.kind === 'stand' ? (p.talk ? 'talk' : 'idle') : p.kind, r() * 3);
+      B2.folk.push(p);
+    }
+  }
+  function folkMake(body, geo, mat, s) {
+    const model = FOLK.lib.clone(body.scene);
+    let mesh = null; model.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
+    mesh.geometry = geo; mesh.material = mat;
+    mesh.frustumCulled = false; // its bounds would be worked out from the bones every frame; the culling here is by hand
+    const o = new T.Group(); o.add(model); o.scale.setScalar(s); o.rotation.order = 'YXZ';
+    L.group.add(o);
+    const mixer = new T.AnimationMixer(model), acts = {};
+    for (const k in FOLK.clips) if (FOLK.clips[k]) acts[k] = mixer.clipAction(FOLK.clips[k]);
+    acts.fall.setLoop(T.LoopOnce, 1); acts.fall.clampWhenFinished = true; acts.hit.setLoop(T.LoopOnce, 1);
+    return { o, mesh, mixer, acts, cur: '', st: 'ok', t: 0, dodge: 0, vy: 0, vx: 0, vz: 0, lat: 0, skip: 0 };
+  }
+  function folkPlay(p, k, t0) {
+    if (p.cur === k) return;
+    const a = p.acts[k]; if (!a) return;
+    a.reset(); a.timeScale = 1; if (t0 !== undefined) a.time = t0 % a.getClip().duration;
+    a.play(); if (p.cur && p.acts[p.cur]) a.crossFadeFrom(p.acts[p.cur], .25, false);
+    p.cur = k;
+  }
+  // the ground under a point: the pavements and the promenade are raised, the beach a little, the streets not
+  function folkGround(x, z) {
+    const d = -z;
+    if (x < -112) return .05;
+    if (x < BAY_LAND.x0) return .15;
+    for (const [a, b] of BAY_COLS) if (x > a && x < b) for (const [c, e] of BAY_ROWS) if (d > c && d < e) return .15;
+    return 0;
+  }
+  const _fp = { x: 0, z: 0, tx: 0, tz: 0 }, _ff = new T.Frustum(), _fm = new T.Matrix4(), _fs = new T.Sphere(new T.Vector3(), 1.4);
+  function folkUpdate(dt) {
+    const B2 = ISL.bay;
+    if (!B2.folkPlan) return;
+    if (!B2.folkMade) {
+      if (FOLK.failed) { B2.folkPlan = null; return; }
+      if (!FOLK.lib) { folkLib(); return; }
+      folkSpawn(16); B2.folkMade = B2.folk.length >= B2.folkPlan.length;
+    }
+    camera.updateMatrixWorld(); _ff.setFromProjectionMatrix(_fm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const hx = P.pos.x, hz = P.pos.z, hv = Math.hypot(P.vel.x, P.vel.z), cx = camera.position.x, cz = camera.position.z, playing = G.state === 'playing';
+    const shR = (GFX[quality].reach || 30) * .8, seeR = [65, 75, 95, 95][quality] ** 2 || 9025;
+    for (const p of B2.folk) {
+      const o = p.o;
+      p.t -= dt;
+      // ---- moving ----
+      if (p.st === 'down') { // flung: flies, lands, lies there, then gets up
+        if (p.vy !== 0 || o.position.y > p.gy + .01) {
+          p.vy -= 22 * dt; o.position.x += p.vx * dt; o.position.y += p.vy * dt; o.position.z += p.vz * dt;
+          if (o.position.y <= p.gy) { o.position.y = p.gy; p.vy = 0; p.vx *= .2; p.vz *= .2; }
+        }
+        if (p.t <= 0) { p.st = 'up'; p.t = .9; const a = p.acts.fall; a.paused = false; a.enabled = true; a.timeScale = -1.6; a.time = Math.min(1.35, a.getClip().duration); a.play(); } // the fall backwards: up
+      } else if (p.st === 'up') {
+        if (p.t <= 0) { p.st = p.rt ? 'back' : 'ok'; p.cur = 'fall'; folkPlay(p, p.rt ? 'walk' : p.kind === 'sit' ? 'sit' : 'idle'); if (!p.rt && !p.cop) { o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw; } }
+      } else if (p.cop) {
+        copStep(p, dt);
+        if (p.inCar) continue;
+      } else if (p.rt) {
+        let v = 0;
+        if (p.st === 'flee') { v = 4.8; if (p.t <= 0) p.st = 'ok'; }
+        else if (p.st === 'back') v = 1.3;
+        else if (p.kind !== 'stand') v = p.v;
+        const hit = p.cur === 'hit' && p.t > 0; if (hit) v = 0;
+        // the hero in the way on foot: step aside to the left and wait a moment
+        folkAt(p.rt, p.s, _fp);
+        const dir = p.st === 'flee' ? p.fdir : (p.dir || 1), tx = _fp.tx * dir, tz = _fp.tz * dir;
+        if (p.kind !== 'stand' && p.st === 'ok' && !P.veh) {
+          const dx = hx - o.position.x, dz = hz - o.position.z, ahead = dx * tx + dz * tz, side = dx * tz - dz * tx;
+          if (ahead > -.3 && ahead < 1.6 && Math.abs(side) < .9 && Math.abs(P.pos.y - o.position.y) < 1.6) { p.dodge = Math.min(.8, p.dodge + dt * 3); v *= .35; }
+          else p.dodge = Math.max(0, p.dodge - dt);
+        }
+        if (p.st !== 'back') p.s += v * dt * dir;
+        folkAt(p.rt, p.s, _fp);
+        const off = p.lat - p.dodge * Math.sign(p.lat || 1), wx = _fp.x - _fp.tz * off, wz = _fp.z + _fp.tx * off;
+        if (p.st === 'back') { // walks back to its place on the way after a fall
+          const dx = wx - o.position.x, dz = wz - o.position.z, l = Math.hypot(dx, dz);
+          if (l < .3) p.st = 'ok';
+          else { o.position.x += dx / l * 1.3 * dt; o.position.z += dz / l * 1.3 * dt; o.rotation.y += wrapPi(Math.atan2(dx, dz) - o.rotation.y) * Math.min(1, dt * 8); }
+        } else {
+          o.position.x = wx; o.position.z = wz;
+          const want = p.kind === 'stand' ? Math.atan2(_fp.tx * p.face, _fp.tz * p.face) : Math.atan2(tx, tz);
+          o.rotation.y += wrapPi(want - o.rotation.y) * Math.min(1, dt * 8);
+        }
+        o.position.y = folkGround(o.position.x, o.position.z);
+        const k = p.st === 'flee' ? 'run' : p.st === 'back' ? 'walk' : p.kind === 'stand' ? (p.talk ? 'talk' : 'idle') : v < .5 ? 'idle' : p.kind;
+        if (!hit) folkPlay(p, k);
+        if (FOLK_PACE[k] && p.cur === k) p.acts[k].timeScale = clamp((k === 'run' ? 4.8 : k === 'walk' && p.st === 'back' ? 1.3 : v) / FOLK_PACE[k], .5, 1.6);
+      } else if (p.cur !== 'hit' || p.t <= 0) {
+        o.position.set(p.x, p.y, p.z); o.rotation.y = p.yaw;
+        if (p.st === 'flee') { if (p.t <= 0) p.st = 'ok'; }
+        folkPlay(p, p.kind === 'stand' ? (p.st === 'flee' ? 'idle' : p.talk ? 'talk' : 'idle') : p.kind);
+      }
+      // ---- the traffic, for anyone out on the road ----
+      if (o.position.y < .1 && p.st !== 'down' && p.st !== 'up') for (const c of B2.cars) {
+        if (c.spd < 3) continue;
+        const g = c.g, fx = Math.sin(g.rotation.y), fz = Math.cos(g.rotation.y), ex = o.position.x - g.position.x, ez = o.position.z - g.position.z;
+        if (Math.abs(ex * fz - ez * fx) < c.hw + .35 && Math.abs(ex * fx + ez * fz) < 2.6) { folkKnock(p, fx * c.spd, fz * c.spd, c.spd); c.spd *= .3; break; }
+      }
+      // ---- the hero ----
+      const dx = o.position.x - hx, dz = o.position.z - hz, dd = Math.hypot(dx, dz);
+      if (playing && p.st !== 'down' && p.st !== 'up' && dd < 14) {
+        if (P.veh) {
+          const reach = (P.veh.hw || 1) + .55;
+          if (dd < reach && hv > 3 && Math.abs(P.pos.y - o.position.y) < 1.8) folkKnock(p, P.vel.x, P.vel.z, hv, true);
+          else if (hv > 5 && dd < 11 && (P.vel.x * dx + P.vel.z * dz) / (hv * dd) > .55 && p.st !== 'flee' && !p.cop) folkFlee(p, -dx, -dz);
+        } else if (dd < .5 && P.vel.y < -2 && P.pos.y > o.position.y + 1.2 && P.pos.y < o.position.y + 2.1) { // jumped on: a bounce
+          P.vel.y = 11; P.onGround = false; Snd.at(o.position.x, o.position.y + 1.7, o.position.z).boing();
+          folkHit(p);
+        } else if (dd < .55 && Math.abs(P.pos.y - o.position.y) < 1.5) { // walked into: the hero is pushed back
+          const k = (.55 - dd) / Math.max(dd, .05);
+          if (freeAt(P.pos.x - dx * k, P.pos.y, P.pos.z - dz * k)) { P.pos.x -= dx * k; P.pos.z -= dz * k; }
+        }
+      }
+      // ---- seen and played ----
+      const cd = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2;
+      _fs.center.set(o.position.x, o.position.y + .9, o.position.z);
+      o.visible = !p.inCar && cd < seeR && _ff.intersectsSphere(_fs);
+      p.mesh.castShadow = o.visible && dd < shR;
+      if (!o.visible) continue;
+      p.skip = cd > 45 * 45 ? (p.skip + 1) % 3 : 0; // far ones step every third frame
+      if (!p.skip) p.mixer.update(cd > 45 * 45 ? dt * 3 : dt);
+    }
+  }
+  function folkFlee(p, ax, az) { // a car coming: run off along the way, away from it (standing or sitting, a start)
+    p.st = 'flee'; p.t = 2.5 + Math.random() * 1.5;
+    if (p.rt) { folkAt(p.rt, p.s, _fp); p.fdir = (_fp.tx * -ax + _fp.tz * -az) > 0 ? 1 : -1; }
+    else if (p.kind !== 'sit') folkHit(p);
+    if (Math.random() < .3) Snd.at(p.o.position.x, p.o.position.y + 1.6, p.o.position.z).screech();
+  }
+  function folkHit(p) { const a = p.acts.hit; a.reset(); a.play(); if (p.cur && p.acts[p.cur] && p.cur !== 'hit') a.crossFadeFrom(p.acts[p.cur], .1, false); p.cur = 'hit'; p.t = .9; if (p.rt) p.dodge = 1; }
+  function folkKnock(p, vx, vz, v, byHero) {
+    const o = p.o;
+    p.st = 'down'; p.t = 3.5 + Math.random() * 2;
+    p.vx = vx * .75; p.vz = vz * .75; p.vy = Math.min(9, 3 + v * .35);
+    p.gy = folkGround(o.position.x + p.vx * .8, o.position.z + p.vz * .8);
+    o.rotation.y = Math.atan2(-vx, -vz); // falls on its back, away from the car
+    const a = p.acts.fall; a.reset(); a.timeScale = 1.3; a.play(); if (p.cur && p.acts[p.cur]) a.crossFadeFrom(p.acts[p.cur], .1, false); p.cur = 'fall';
+    Snd.at(o.position.x, o.position.y + 1, o.position.z).grunt(); Snd.sfx.bump(); G.shake = Math.max(G.shake, .15);
+    if (byHero) bayCrime(p.cop ? 'cop' : 'knock');
+    // the people nearby run
+    for (const q of ISL.bay.folk) if (q !== p && q.st === 'ok' && !q.cop && (q.o.position.x - o.position.x) ** 2 + (q.o.position.z - o.position.z) ** 2 < 15 * 15) folkFlee(q, o.position.x - q.o.position.x, o.position.z - q.o.position.z);
+  }
+  // ---- the police: a wanted level of one to five stars, for knocking people over, more for an officer or a rammed patrol
+  // car. Patrol cars (black with white stripes, the light bar flashing, the siren wailing) come out of the streets out of
+  // sight and chase along the grid of streets, straight at the hero once they see him close. Stopped by him, the officers
+  // get out and run to catch him: caught on foot (or sitting in a car standing still), «Повязали!» and back to the start.
+  // From three stars they shoot. Kept out of their sight long enough, the stars go out and the police drive off ----
+  const BAY_COP_CARS = ['challenger', 'camaro', 'gtr'], BAY_COP_N = [0, 1, 2, 2, 3, 4];
+  let bayNodes = null;
+  function bayGraph() { // the crossings, the avenues' ends and the streets' east ends, linked along the roads
+    if (bayNodes) return bayNodes;
+    const N = [], id = {}, ax = (i) => (BAY_AVE[i][0] + BAY_AVE[i][1]) / 2, sd = (j) => (BAY_ST[j][0] + BAY_ST[j][1]) / 2;
+    const add = (k, x, d) => { id[k] = N.length; N.push({ x, z: -d, e: [] }); };
+    const link = (a, b) => { const A = N[id[a]], B = N[id[b]], l = Math.hypot(A.x - B.x, A.z - B.z); A.e.push([id[b], l]); B.e.push([id[a], l]); };
+    BAY_AVE.forEach((_, i) => { add('s' + i, ax(i), BAY_LAND.d0 + 6); BAY_ST.forEach((_, j) => add(i + ',' + j, ax(i), sd(j))); add('n' + i, ax(i), BAY_LAND.d1 - 6); });
+    BAY_ST.forEach((_, j) => add('e' + j, BAY_LAND.x1 - 6, sd(j)));
+    BAY_AVE.forEach((_, i) => {
+      link('s' + i, i + ',0'); for (let j = 1; j < BAY_ST.length; j++) link(i + ',' + (j - 1), i + ',' + j); link(i + ',' + (BAY_ST.length - 1), 'n' + i);
+    });
+    BAY_ST.forEach((_, j) => { for (let i = 1; i < BAY_AVE.length; i++) link((i - 1) + ',' + j, i + ',' + j); link((BAY_AVE.length - 1) + ',' + j, 'e' + j); });
+    return bayNodes = N;
+  }
+  const bayNear = (x, z) => { let k = 0, b = Infinity; bayGraph().forEach((n, i) => { const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < b) { b = d; k = i; } }); return k; };
+  // the next node on the shortest way from node a towards node goal (searched from the goal back)
+  function bayNext(a, goal) {
+    const N = bayGraph(); if (goal === a) return a;
+    const dist = N.map(() => Infinity), prev = N.map(() => -1), done = N.map(() => false); dist[goal] = 0;
+    for (;;) {
+      let u = -1; for (let i = 0; i < N.length; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+      if (u < 0 || u === a) break; done[u] = true;
+      for (const [v, l] of N[u].e) if (dist[u] + l < dist[v]) { dist[v] = dist[u] + l; prev[v] = u; }
+    }
+    return prev[a] >= 0 ? prev[a] : a;
+  }
+  // nothing tall between two points (the buildings): what an officer sees, and where a patrol car can drive straight
+  function bayClear(x0, z0, x1, z1) {
+    const W = ISL.bay.walls || (ISL.bay.walls = L.solids.filter((s) => s.kind === 'hard' && s.max.y > 3 && s.max.x - s.min.x > 3 && s.max.z - s.min.z > 3));
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2.5);
+    for (let k = 1; k < n; k++) {
+      const x = x0 + (x1 - x0) * k / n, z = z0 + (z1 - z0) * k / n;
+      for (const s of W) if (x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z) return false;
+    }
+    return true;
+  }
+  function bayCrime(k) {
+    const W = ISL.bay.want;
+    if (k === 'cop') { W.heat += 3; W.lv = Math.min(5, Math.max(W.lv + 1, 2)); }
+    else { W.heat += 1; W.lv = Math.max(W.lv, Math.min(5, 1 + Math.floor(W.heat / 3))); }
+    W.lost = 0; W.newT = 1.2;
+  }
+  const _cs = new T.Sphere(new T.Vector3(), 4);
+  function copCarSpawn() {
+    const B2 = ISL.bay, N = bayGraph(), hx = P.pos.x, hz = P.pos.z;
+    let best = -1, bs = -Infinity;
+    N.forEach((n, i) => { // 60–170 m off, best out of sight and about 100 m away
+      const d = Math.hypot(n.x - hx, n.z - hz); if (d < 60 || d > 170) return;
+      _cs.center.set(n.x, 1, n.z);
+      const sc = (_ff.intersectsSphere(_cs) ? 0 : 100) - Math.abs(d - 100) + Math.random() * 25;
+      if (sc > bs) { bs = sc; best = i; }
+    });
+    if (best < 0) return;
+    const id = BAY_COP_CARS[Math.floor(Math.random() * BAY_COP_CARS.length)], g = rideModel(id);
+    carTune(g, tuneCode({ p: 14, d: 1, c: 0, t: 1 })); // black, white stripes, the light bar
+    g.rotation.order = 'YXZ'; L.group.add(g);
+    const n = N[best], next = bayNext(best, bayNear(hx, hz));
+    g.position.set(n.x, 0, n.z);
+    const yaw = Math.atan2(N[next].x - n.x, N[next].z - n.z);
+    B2.cops.push({ g, id, hw: RIDES[id].hw || 1, spd: 6, yaw, at: best, node: next, crew: [], out: false, t: 0, direct: false, see: false, wailT: Math.random(), leave: false });
+  }
+  function copCarDrop(c) {
+    const B2 = ISL.bay;
+    for (const p of c.crew) folkDrop(p);
+    carDrop(c.g); c.g.removeFromParent(); B2.cops.splice(B2.cops.indexOf(c), 1);
+  }
+  function copDrive(c, dt) {
+    const N = bayGraph(), g = c.g, x = g.position.x, z = g.position.z, W = ISL.bay.want;
+    const hx = P.pos.x, hz = P.pos.z, hd = Math.hypot(hx - x, hz - z);
+    c.t -= dt;
+    if (c.t <= 0) { c.t = .3 + Math.random() * .1; c.see = hd < 60 && bayClear(x, z, hx, hz); c.direct = !c.leave && c.see && hd < 38; }
+    let tx, tz, vmax = c.leave ? 12 : 17;
+    if (c.out) vmax = 0;
+    else if (c.direct) { tx = hx; tz = hz; vmax = clamp((hd - 7) * 1.2, 0, 17); }
+    if (!c.direct || c.out) { // along the roads: towards the node nearest the hero (leaving: one far from him)
+      let n = N[c.node];
+      const ux = n.x - x, uz = n.z - z, l = Math.hypot(ux, uz) || 1;
+      if (l < 6) {
+        c.at = c.node;
+        let goal = bayNear(hx, hz);
+        if (c.leave) { let far = 0, fd = 0; N.forEach((m, i) => { const d = (m.x - hx) ** 2 + (m.z - hz) ** 2; if (d > fd) { fd = d; far = i; } }); goal = far; }
+        c.node = bayNext(c.at, goal);
+        if (c.node === c.at && !c.leave) c.direct = true;
+        n = N[c.node];
+      }
+      tx = n.x - uz / l * 2.6; tz = n.z + ux / l * 2.6; // the right-hand half of the road
+    }
+    if (tx !== undefined) {
+      const dy = wrapPi(Math.atan2(tx - x, tz - z) - c.yaw);
+      if (Math.abs(dy) > .6) vmax = Math.min(vmax, 7);
+      if (Math.abs(dy) > 1.6) vmax = Math.min(vmax, 4);
+      const turn = 2.6 * clamp(c.spd / 4, 0, 1); // (a car standing still does not turn)
+      c.yaw += clamp(dy, -turn * dt, turn * dt);
+    }
+    c.spd = c.spd < vmax ? Math.min(vmax, c.spd + 7 * dt) : Math.max(vmax, c.spd - 14 * dt);
+    g.position.x += Math.sin(c.yaw) * c.spd * dt; g.position.z += Math.cos(c.yaw) * c.spd * dt;
+    g.position.y = folkGround(g.position.x, g.position.z) > .1 ? .15 : 0;
+    g.rotation.y = c.yaw;
+    const far = (g.position.x - camera.position.x) ** 2 + (g.position.z - camera.position.z) ** 2 > 170 * 170;
+    g.visible = !far; if (!far) spinRide(g, dt, 1);
+    // the siren, louder than the town's other sounds (heard further off)
+    c.wailT -= dt;
+    if (c.wailT <= 0 && !c.leave && hd < 90) { c.wailT = .84; Snd.at(lerp(camera.position.x, g.position.x, .4), g.position.y + 1, lerp(camera.position.z, g.position.z, .4)).wail(); }
+    // stopped by the hero: the crew gets out
+    if (!c.out && !c.leave && c.spd < 1 && hd < 16 && W.lv > 0 && FOLK.lib) {
+      c.out = true;
+      const n = quality ? 2 : 1;
+      for (let k = 0; k < n; k++) {
+        const s = k ? -1 : 1, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+        c.crew.push(copMake(c, g.position.x + fz * s * (c.hw + .6) + fx * (k ? -.6 : .4), g.position.z - fx * s * (c.hw + .6) + fz * (k ? -.6 : .4)));
+      }
+    }
+    if (c.out && c.crew.every((p) => p.inCar)) { for (const p of c.crew) folkDrop(p); c.crew.length = 0; c.out = false; }
+  }
+  // an officer on foot: one of the folk, in navy, with the pistol clips
+  function copMake(c, x, z) {
+    const B2 = ISL.bay, lib = FOLK.lib, she = Math.random() < .3 ? 1 : 0, body = lib.bodies[she], hk = Object.keys(body.geos);
+    const mat = (FOLK.copMat || (FOLK.copMat = [0, 1].map((s) => folkMat(lib.bodies[s].map, {
+      skin: FOLK_SKIN[2 + s], hair: 0x1a1410, shirt: 0x26324e, pants: 0x1a2036, shoe: 0x15161a, swim: 0x1a2036,
+      shoeH: .055, lo: .055, sleeve: .33, waist: .54, topLo: .52, top: .8 }))))[she];
+    const p = folkMake(body, body.geos[hk[Math.floor(Math.random() * hk.length)]], mat, 1);
+    p.o.position.set(x, folkGround(x, z), z); p.o.rotation.y = c.yaw;
+    Object.assign(p, { kind: 'cop', cop: c, x, y: p.o.position.y, z, shotT: 1 + Math.random(), inCar: false });
+    for (const k of ['aim', 'shoot']) {
+      const clip = lib.clips.find((a) => a.name === (k === 'aim' ? 'Pistol_Idle_Loop' : 'Pistol_Shoot'));
+      if (clip) p.acts[k] = p.mixer.clipAction(clip);
+    }
+    if (p.acts.shoot) p.acts.shoot.setLoop(T.LoopOnce, 1);
+    folkPlay(p, 'run'); B2.folk.push(p);
+    return p;
+  }
+  function folkDrop(p) {
+    const B2 = ISL.bay, i = B2.folk.indexOf(p);
+    if (i >= 0) B2.folk.splice(i, 1);
+    p.mixer.stopAllAction(); p.o.removeFromParent();
+  }
+  const _cv2 = new T.Vector3();
+  function copStep(p, dt) { // after the hero, aiming from three stars; back to the car once he is gone
+    const o = p.o, c = p.cop, W = ISL.bay.want, B2 = ISL.bay;
+    const hx = P.pos.x, hz = P.pos.z, dx = hx - o.position.x, dz = hz - o.position.z, d = Math.hypot(dx, dz);
+    const hv = Math.hypot(P.vel.x, P.vel.z), gone = W.lv === 0 || c.leave || (d > 45 && (!P.veh || hv > 6));
+    let tx = hx, tz = hz, v = 0, k = 'idle';
+    if (gone) { // back in
+      const cx = c.g.position.x, cz = c.g.position.z, l = Math.hypot(cx - o.position.x, cz - o.position.z);
+      if (l < c.hw + 1.2) { p.inCar = true; o.visible = false; return; }
+      tx = cx; tz = cz; v = 4.5; k = 'run';
+    } else if (p.cur === 'shoot' && p.t > 0) { v = 0; k = 'shoot'; }
+    else if (W.lv >= 3 && d < 15 && d > 2.2 && bayClear(o.position.x, o.position.z, hx, hz)) {
+      k = 'aim';
+      p.shotT -= dt;
+      if (p.shotT <= 0 && P.koT <= 0) { // a shot: a flash at the muzzle, a streak, and now and then a hit
+        p.shotT = 1.3 + Math.random() * 1.2; k = 'shoot'; p.t = .5;
+        const a = p.acts.shoot; if (a) { a.reset(); a.play(); if (p.acts[p.cur]) a.crossFadeFrom(p.acts[p.cur], .08, false); p.cur = 'shoot'; }
+        const mx = o.position.x + dx / d * .5, my = o.position.y + 1.4, mz = o.position.z + dz / d * .5;
+        Snd.at(mx, my, mz).pistol(); glow(mx, my, mz, 0xffd27a, 4, 1.5, .5, 0, .2, .12);
+        const hit = Math.random() < (P.veh ? .22 : .32) * clamp(1.4 - d / 15, .4, 1);
+        const ex = hx + (hit ? 0 : (Math.random() - .5) * 3), ey = P.pos.y + (hit ? 1 : .5 + Math.random() * 2), ez = hz + (hit ? 0 : (Math.random() - .5) * 3);
+        for (let s = 1; s < 8; s++) { const t2 = s / 8; glow(lerp(mx, ex, t2), lerp(my, ey, t2), lerp(mz, ez, t2), 0xfff0b0, 1, .2, .3, 0, .12, .08); }
+        if (hit) bayHurt(6 + W.lv * 2, _cv2.set(dx / d, 0, dz / d));
+      }
+    } else if (d > 1) { v = 5.2; k = 'run'; }
+    if (!gone && d < 1.15 && Math.abs(P.pos.y - o.position.y) < 1.4 && (!P.veh || hv < 1.5) && P.koT <= 0) bayBust();
+    if (v > 0) {
+      const ux = tx - o.position.x, uz = tz - o.position.z, l = Math.hypot(ux, uz) || 1, step = Math.min(l, v * dt);
+      o.position.x += ux / l * step; o.position.z += uz / l * step;
+    }
+    o.position.y = folkGround(o.position.x, o.position.z);
+    const face = Math.atan2(tx - o.position.x, tz - o.position.z);
+    o.rotation.y += wrapPi(face - o.rotation.y) * Math.min(1, dt * 10);
+    if (k !== 'shoot') folkPlay(p, k);
+    if (k === 'run') p.acts.run.timeScale = v / FOLK_PACE.run;
+  }
+  // caught: a moment held still, then back at the start with the stars gone
+  function bayBust() {
+    const B2 = ISL.bay; if (B2.bust > 0) return;
+    B2.bust = 2; B2.bustAt = P.pos.clone();
+    toast('Повязали!', 'Розыск снят · назад к началу'); Snd.sfx.over();
+  }
+  function bayHurt(dmg, d) { // a police bullet (the friends' fights have their own rules in heroHurt)
+    if (P.koT > 0 || P.inv > 0 || G.state !== 'playing') return;
+    P.pvpT = 0; P.hp = Math.max(0, P.hp - dmg); P.hurtT = .35;
+    G.flash = Math.max(G.flash, .3); G.flashCol = '#ff3b2f'; G.shake = Math.max(G.shake, .14); Snd.sfx.bump();
+    popup('−' + dmg, P.pos.x, P.pos.y + PH + .7, P.pos.z, '');
+    if (d && !P.veh) { P.vel.x += d.x * 1.5; P.vel.z += d.z * 1.5; }
+    if (P.hp <= 0) {
+      P.koT = 3; P.inv = 3.5; GN.scope = false;
+      puff(P.pos.x, P.pos.y + .8, P.pos.z, 0xe8e6ee, 14, 2.5, .8, .9, 1.4); Snd.sfx.ko(); hero.root.visible = false;
+      if (P.veh) { rideOff(false, true); P.rideCd = 0; }
+      toast('Нокаут!', 'Розыск снят · назад к началу');
+      bayWantClear(true);
+    }
+  }
+  function bayWantClear(now) {
+    const B2 = ISL.bay, W = B2.want;
+    W.lv = 0; W.heat = 0; W.lost = 0;
+    for (const c of B2.cops.slice()) { if (now) copCarDrop(c); else c.leave = true; }
+  }
+  function copsUpdate(dt) {
+    const B2 = ISL.bay, W = B2.want;
+    W.newT = Math.max(0, W.newT - dt);
+    if (B2.bust > 0) { // held where he was caught, then back to the start
+      B2.bust -= dt; P.pos.copy(B2.bustAt); P.vel.set(0, 0, 0);
+      if (B2.bust <= 0) { B2.bust = 0; bayWantClear(true); if (P.veh) rideOff(false, false); hubRespawn(true); }
+    }
+    // more cars for more stars (one every few seconds)
+    const want = Math.min(BAY_COP_N[W.lv], quality ? 5 : 2), active = B2.cops.filter((c) => !c.leave).length;
+    B2.copT = (B2.copT || 0) - dt;
+    if (W.lv > 0 && active < want && B2.copT <= 0 && G.state === 'playing') { B2.copT = 3.5; copCarSpawn(); }
+    let seen = false;
+    for (let i = 0; i < B2.cops.length; i++) for (let j = i + 1; j < B2.cops.length; j++) { // patrol cars keep apart
+      const a = B2.cops[i].g.position, b = B2.cops[j].g.position, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d < 5 && d > .01) { const k = (5 - d) / d * .5; a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k; }
+    }
+    for (const c of B2.cops.slice()) {
+      copDrive(c, dt);
+      if (c.see) seen = true;
+      for (const p of c.crew) if (!p.inCar && Math.hypot(p.o.position.x - P.pos.x, p.o.position.z - P.pos.z) < 40) seen = true;
+      if (c.leave && !c.crew.length && Math.hypot(c.g.position.x - P.pos.x, c.g.position.z - P.pos.z) > 110) copCarDrop(c);
+    }
+    // out of their sight long enough: the stars go out
+    if (W.lv > 0) { W.lost = seen ? 0 : W.lost + dt; if (W.lost > 6 + W.lv * 3) bayWantClear(false); }
+    bayHits(dt, B2.cops);
+    wantedHud();
+  }
+  const wantEl = $('wanted'), wantKey = { lv: -1, blink: null, show: null };
+  function wantedHud() {
+    const B2 = ISL.bay, W = B2 && B2.want, lv = W ? W.lv : 0, show = !!W && (lv > 0 || W.newT > 0) && !hudEl.hidden;
+    if (wantKey.show !== show) { wantKey.show = show; wantEl.hidden = !show; }
+    if (!show) return;
+    if (wantKey.lv !== lv) { wantKey.lv = lv; Array.from(wantEl.children).forEach((s, i) => s.classList.toggle('on', i < lv)); wantEl.classList.remove('up'); void wantEl.offsetWidth; wantEl.classList.add('up'); }
+    const blink = W.lost > 1.5;
+    if (wantKey.blink !== blink) { wantKey.blink = blink; wantEl.classList.toggle('blink', blink); }
+  }
+  // ---- the Neon Bay's HUD: a round map turned with the camera (the streets, the blocks, the beach and the sea drawn once
+  // into a picture), the hero's arrow in the middle, the patrol cars flashing on it and the star still to find, a ring
+  // flashing red and blue while the police are after him and the hero's health under it; and the name of the street or
+  // place he comes to, for a few seconds in the corner ----
+  const BAY_MAP = { S: 2, X0: -220, Z0: -300, W: 580, H: 390, img: null };
+  const BAY_AVE_NAMES = ['Океанский бульвар', 'Авеню Фламинго', 'Авеню Марлин'], BAY_ST_NAMES = ['Улица Бриз', 'Коралловая улица', 'Закатная улица', 'Улица Нова'];
+  function bayMapImg() {
+    if (BAY_MAP.img) return BAY_MAP.img;
+    const M = BAY_MAP, S = M.S, c = document.createElement('canvas'); c.width = M.W * S; c.height = M.H * S;
+    const g = c.getContext('2d');
+    const rect = (x0, x1, d0, d1, col) => { g.fillStyle = col; g.fillRect((x0 - M.X0) * S, (-d1 - M.Z0) * S, (x1 - x0) * S, (d1 - d0) * S); };
+    rect(M.X0, M.X0 + M.W, -M.Z0 - M.H, -M.Z0, '#2f86ad'); // the sea
+    rect(-176, BAY_LAND.x0, BAY_LAND.d0, BAY_LAND.d1, '#e2cd98'); // the beach
+    rect(-176, -150, BAY_LAND.d0, BAY_LAND.d1, '#c9b98c'); // wet sand
+    rect(-112, BAY_LAND.x0, BAY_LAND.d0, BAY_LAND.d1, '#c4b9a6'); // the promenade
+    rect(BAY_LAND.x0, BAY_LAND.x1, BAY_LAND.d0, BAY_LAND.d1, '#e6e9ee'); // the roads
+    BAY_COLS.forEach(([x0, x1]) => BAY_ROWS.forEach(([d0, d1], ri) => {
+      rect(x0, x1, d0, d1, '#98a0ad');
+      rect(x0 + 4, x1 - 4, d0 + 4, d1 - 4, ri === 0 || ri === BAY_ROWS.length - 1 ? '#8fb07e' : '#5a6273');
+    }));
+    rect(200, 330, -40, 330, '#5a6273'); // across the bay
+    for (const d of [30, 110, 190]) rect(-132.6, -129.4, d - 1.6, d + 1.6, '#f08aa0'); // the lifeguard towers
+    return M.img = c;
+  }
+  const mapEl = $('minimap'), zoneEl = $('zoneName'), mapKey = { show: null, size: 0, t: 0, zone: '', zoneT: 0, cand: '', candT: 0 };
+  function bayZone(x, z) {
+    const d = -z;
+    if (x < -150) return 'Залив';
+    if (x < -112) return 'Солнечный пляж';
+    if (x < BAY_LAND.x0) return 'Набережная';
+    if (x > BAY_LAND.x1 || d < BAY_LAND.d0 || d > BAY_LAND.d1) return 'Залив';
+    // the nearest street or avenue (on a crossing, the avenue)
+    let best = '', bd = Infinity;
+    BAY_AVE.forEach(([a, b], i) => { const k = Math.abs(x - (a + b) / 2); if (k < bd) { bd = k; best = BAY_AVE_NAMES[i]; } });
+    BAY_ST.forEach(([a, b], j) => { const k = Math.abs(d - (a + b) / 2) + 2; if (k < bd) { bd = k; best = BAY_ST_NAMES[j]; } });
+    return best;
+  }
+  function bayHud(dt) {
+    const show = !hudEl.hidden && G.state !== 'title';
+    if (mapKey.show !== show) { mapKey.show = show; mapEl.hidden = !show; if (!show) zoneEl.classList.remove('on'); }
+    if (!show) return;
+    // the place's name: when it has been the same for a moment and differs from the last one shown
+    const z = bayZone(P.pos.x, P.pos.z);
+    if (z !== mapKey.cand) { mapKey.cand = z; mapKey.candT = 0; } else mapKey.candT += dt;
+    if (mapKey.candT > .6 && z !== mapKey.zone) { mapKey.zone = z; mapKey.zoneT = 3.2; zoneEl.textContent = z; zoneEl.classList.add('on'); }
+    if (mapKey.zoneT > 0) { mapKey.zoneT -= dt; if (mapKey.zoneT <= 0) zoneEl.classList.remove('on'); }
+    // the map, thirty times a second
+    mapKey.t -= dt; if (mapKey.t > 0) return; mapKey.t = 1 / 30;
+    const cw = mapEl.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (mapKey.size !== cw * dpr) { mapKey.size = cw * dpr; mapEl.width = Math.round(cw * dpr); mapEl.height = Math.round(mapEl.clientHeight * dpr); }
+    const g = mapEl.getContext('2d'), W2 = mapEl.width, R = W2 / 2 - 3 * dpr, cx = W2 / 2, cy = W2 / 2;
+    const B2 = ISL.bay, W = B2.want, k = R / (65 + clamp(Math.hypot(P.vel.x, P.vel.z) * 2.5, 0, 55)), sy = Math.sin(cam.yaw), cyw = Math.cos(cam.yaw), hx = P.pos.x, hz = P.pos.z;
+    const toS = (x, zz) => { const rx = x - hx, rz = zz - hz; return [cx + (rx * cyw - rz * sy) * k, cy + (rx * sy + rz * cyw) * k]; };
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, mapEl.width, mapEl.height);
+    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#2f86ad'; g.fillRect(0, 0, W2, W2);
+    const M = BAY_MAP, a = cyw * k / M.S, b = sy * k / M.S, c = -sy * k / M.S, d = cyw * k / M.S;
+    const [ox, oy] = toS(M.X0, M.Z0);
+    g.setTransform(a, b, c, d, ox, oy); g.imageSmoothingEnabled = true; g.drawImage(bayMapImg(), 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // what is on it: the star still to find, the patrol cars (kept at the edge when further off)
+    const blip = (x, zz, draw) => {
+      let [px, py] = toS(x, zz); const ex = px - cx, ey = py - cy, l = Math.hypot(ex, ey), m = R - 7 * dpr;
+      if (l > m) { px = cx + ex / l * m; py = cy + ey / l * m; }
+      draw(px, py);
+    };
+    if (!hasStar('bay.tower')) blip(-131, -110, (px, py) => { g.font = 900 + ' ' + 15 * dpr + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3 * dpr; g.strokeStyle = '#1c1e3b'; g.strokeText('★', px, py); g.fillStyle = '#ffc53d'; g.fillText('★', px, py); });
+    const flash = Math.floor(performance.now() / 250) % 2;
+    for (const c2 of B2.cops) blip(c2.g.position.x, c2.g.position.z, (px, py) => { g.beginPath(); g.arc(px, py, 4.2 * dpr, 0, Math.PI * 2); g.fillStyle = flash ? '#ff3a3a' : '#3a7aff'; g.fill(); g.lineWidth = 1.6 * dpr; g.strokeStyle = '#1c1e3b'; g.stroke(); });
+    // the hero: an arrow the way he faces
+    const f = P.facing - cam.yaw, ax = Math.sin(f), ay = Math.cos(f);
+    g.translate(cx, cy); g.rotate(Math.atan2(ax, -ay)); g.beginPath();
+    g.moveTo(0, -8 * dpr); g.lineTo(6 * dpr, 6 * dpr); g.lineTo(0, 3 * dpr); g.lineTo(-6 * dpr, 6 * dpr); g.closePath();
+    g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = 2 * dpr; g.strokeStyle = '#1c1e3b'; g.stroke();
+    g.restore();
+    // the ring: red and blue while wanted; north on it
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.lineWidth = 4 * dpr;
+    g.strokeStyle = W.lv > 0 ? (flash ? '#ff3a3a' : '#3a7aff') : '#1c1e3b'; g.stroke();
+    g.beginPath(); g.arc(cx, cy, R + 2.2 * dpr, 0, Math.PI * 2); g.lineWidth = 1.5 * dpr; g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke();
+    const [nx, ny] = toS(hx, hz - 1000), nl = Math.hypot(nx - cx, ny - cy), npx = cx + (nx - cx) / nl * R, npy = cy + (ny - cy) / nl * R;
+    g.beginPath(); g.arc(npx, npy, 7 * dpr, 0, Math.PI * 2); g.fillStyle = '#1c1e3b'; g.fill();
+    g.font = 900 + ' ' + 9 * dpr + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText('С', npx, npy + .5 * dpr);
+    // health under it
+    const hp = P.koT > 0 ? 0 : clamp(P.hp / 100, 0, 1), bw = W2 * .7, bx = (W2 - bw) / 2, by = W2 + 3 * dpr, bh = 6 * dpr;
+    g.fillStyle = 'rgba(28,30,59,.7)'; g.fillRect(bx - 2 * dpr, by - 2 * dpr, bw + 4 * dpr, bh + 4 * dpr);
+    g.fillStyle = hp < .35 ? '#ff4a3a' : '#5fdc6a'; g.fillRect(bx, by, bw * hp, bh);
+  }
   // ================= boot =================
   function snapshot() { return { best: G.best }; }
   let booted = false;
