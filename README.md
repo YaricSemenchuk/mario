@@ -303,7 +303,13 @@ the minigun's rattle), and under the water every sound is muffled.
     on the loungers. Two base bodies (three hairstyles for him, two for her) dressed by a shader in many outfits and skin
     tones; they step aside for the hero on foot, run from a car coming at them, and a car (the hero's or the traffic)
     knocks them flying: they lie a while, get up and walk back. Jumping on a head is a bounce. Fewer of them at the
-    lower graphics settings
+    lower graphics settings. At a corner a walker now and then goes straight on over the crosswalk to the next block
+    (or between the first blocks and the promenade): it waits at the kerb until the cars on that road have had red a
+    moment, then hurries over (running if a car comes at it). The traffic cars nearest the camera have drivers at the
+    wheel
+  - taking cars: on foot by a traffic car going slowly or standing at a light, the ride key (V) or button pulls the
+    driver out (who falls, gets up and runs off) and the hero drives away in it; police nearby see it (a star). A car
+    he leaves in the bay stays where he left it and he can get back in (the last six stay)
   - police: knocking people over raises a wanted level of one to five stars (an officer or a rammed patrol car more).
     Patrol cars (black with white stripes, the light bar flashing, the siren wailing) come out of the streets out of
     sight, chase along the grid of streets and straight at the hero once they see him close; stopped by him, the
@@ -586,9 +592,9 @@ as a 2048 px WebP, the textures shrunk to 512 px WebP (the pavers and the sand m
 side in one strip. The palms, buildings, ripples and neon signs are drawn by the game's code.
 
 The Neon Bay's people (`models/chars/folk_m.glb`, `folk_f.glb`, `folk_anims.glb`) are the two superhero bodies and five
-hairstyles of the [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) and twelve clips of
+hairstyles of the [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) and thirteen clips of
 the [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) (idle, walk, jog, sprint,
-talking, sitting, dance, a fall, a hit, pistol idle and shot, swim), both by Quaternius,
+talking, sitting, driving, dance, a fall, a hit, pistol idle and shot, swim), both by Quaternius,
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Changes: the bodies simplified to about 1,900 triangles, the
 eyebrow and eye meshes dropped, the hairstyles simplified and added to each body on the head bone, every vertex given
 its height and distance from the middle at rest (which the game's shader dresses), only the colour textures kept
