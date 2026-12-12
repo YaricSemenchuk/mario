@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- The app icon: Promobot leaping with a star. Serve ios/ (python3 -m http.server in it), open icon/icon.html?save, and the
+     1024 px picture downloads; it goes into SuperHop/Assets.xcassets/AppIcon.appiconset/icon.png. -->
+<meta charset="utf-8"><title>Icon</title>
+<style>body { margin: 0; background: #888; display: grid; place-items: center; height: 100vh; } canvas { width: 512px; height: 512px; border-radius: 115px; }</style>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const S = 1024, R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+R.setPixelRatio(1); R.setSize(S * 2, S * 2, false); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+R.toneMapping = T.NeutralToneMapping; R.toneMappingExposure = 1.08;
+const scene = new T.Scene();
+scene.environment = new T.PMREMGenerator(R).fromScene(new RoomEnvironment(), .03).texture; scene.environmentIntensity = .55;
+
+// the sky: gold, lighter behind the robot's head
+const sky = document.createElement('canvas'); sky.width = sky.height = 1024;
+{ const g = sky.getContext('2d'), a = g.createRadialGradient(500, 400, 40, 500, 460, 800);
+  a.addColorStop(0, '#ffe680'); a.addColorStop(.45, '#ffc53d'); a.addColorStop(1, '#f58a1f'); g.fillStyle = a; g.fillRect(0, 0, 1024, 1024); }
+const skyT = new T.CanvasTexture(sky); skyT.colorSpace = T.SRGBColorSpace; scene.background = skyT;
+
+const mat = (color, o = {}) => new T.MeshPhysicalMaterial({ color, roughness: .34, clearcoat: .6, clearcoatRoughness: .25, ...o });
+const M = { white: mat(0xf7f9ff), blue: mat(0x3a55ff), dark: mat(0x1c1e3b, { roughness: .2 }), steel: mat(0xb9c2d8, { metalness: .35 }), joint: mat(0x2b2f4a),
+  eye: new T.MeshBasicMaterial({ color: 0x6ff3ff, toneMapped: false }), star: mat(0xffffff, { roughness: .3, emissive: 0xfff2cc, emissiveIntensity: .25 }), grass: mat(0x43b33c, { clearcoat: 0, roughness: .8 }), grass2: mat(0x58c94b, { clearcoat: 0, roughness: .8 }) };
+const add = (to, geo, m, x = 0, y = 0, z = 0, r = [0, 0, 0]) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(...r); o.castShadow = o.receiveShadow = true; to.add(o); return o; };
+const box = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 8, r), cyl = (r, h, r2 = r) => new T.CylinderGeometry(r, r2, h, 48), ball = (r) => new T.SphereGeometry(r, 48, 32);
+
+const bot = new T.Group(); scene.add(bot);
+// head
+const head = new T.Group(); head.position.set(0, 1.02, 0); bot.add(head);
+add(head, box(2.3, 1.75, 1.7, .36), M.white);
+add(head, box(1.86, 1.2, .2, .1), M.dark, 0, -.02, .82);
+for (const s of [-1, 1]) {
+  const e = add(head, ball(.25), M.eye, s * .44, .1, .9); e.scale.set(.86, 1.18, .25); e.castShadow = false;
+  add(head, cyl(.3, .26), M.blue, s * 1.2, 0, 0, [0, 0, Math.PI / 2]); add(head, cyl(.17, .4), M.steel, s * 1.2, 0, 0, [0, 0, Math.PI / 2]);
+}
+{ const smile = new T.TorusGeometry(.21, .05, 16, 40, Math.PI); const o = add(head, smile, M.eye, 0, -.24, .94, [0, 0, Math.PI]); o.castShadow = false; }
+add(head, cyl(.055, .5), M.steel, 0, 1.08, 0); add(head, ball(.2), mat(0xf0503a), 0, 1.42, 0);
+// body with the Promobile badge
+const body = new T.Group(); body.position.set(0, -.62, 0); bot.add(body);
+add(body, cyl(.3, .4), M.joint, 0, .72, 0);
+add(body, box(1.42, 1.15, 1.05, .28), M.blue);
+const disc = (r, m, z, y = -.07) => add(body, new T.CylinderGeometry(r, r, .03, 96), m, 0, y, .525 + z, [Math.PI / 2, 0, 0]);
+disc(.46, M.white, 0, -.02); disc(.28, M.blue, .012); disc(.17, M.white, .024); disc(.075, M.blue, .036); disc(.075, M.blue, .012, .31);
+// limbs: from a to b
+const limb = (a, b, r, m) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), d = B.clone().sub(A); const o = add(bot, new T.CapsuleGeometry(r, d.length(), 12, 32), m); o.position.copy(A).lerp(B, .5); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); return o; };
+limb([.78, -.35, 0], [1.5, -.1, .2], .17, M.steel); limb([1.5, -.1, .2], [1.82, .75, .4], .17, M.steel); add(bot, ball(.31), M.joint, 1.85, .95, .45);
+limb([-.78, -.35, 0], [-1.4, -.62, .25], .17, M.steel); limb([-1.4, -.62, .25], [-1.62, -.2, .62], .17, M.steel); add(bot, ball(.3), M.joint, -1.64, -.05, .7);
+limb([.36, -1.2, 0], [.62, -1.72, .3], .2, M.joint); add(bot, box(.62, .42, .86, .17), M.white, .7, -1.98, .42, [-.25, .2, .1]);
+limb([-.36, -1.2, 0], [-.62, -1.5, -.25], .2, M.joint); add(bot, box(.62, .42, .86, .17), M.white, -.7, -1.74, -.38, [.75, -.15, -.15]);
+// the star in the raised hand
+{ const sh = new T.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .34 : .66; sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } sh.closePath();
+  const g = new T.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: true, bevelThickness: .16, bevelSize: .1, bevelSegments: 14 }); g.center();
+  add(bot, g, M.star, 1.98, 1.86, .5, [0, -.1, -.3]); }
+bot.rotation.set(.1, -.32, .1); bot.position.set(-.3, .02, 0); bot.scale.setScalar(.97);
+
+// the hill below
+const hill = (r) => new T.SphereGeometry(r, 256, 128);
+add(scene, hill(6), M.grass, -1.4, -8.15, -1.6); add(scene, hill(5), M.grass2, 3.4, -7.55, -2.6);
+
+const sun = new T.DirectionalLight(0xfff3dc, 3.1); sun.position.set(-3.5, 6, 6); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 6; sun.shadow.normalBias = .03;
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); scene.add(sun);
+const rim = new T.DirectionalLight(0xffffff, 1.6); rim.position.set(5, 3, -4); scene.add(rim, new T.HemisphereLight(0xffffff, 0xffc98a, .7));
+
+const cam = new T.PerspectiveCamera(26, 1, .1, 60); cam.position.set(0, .25, 12.6); cam.lookAt(0, .22, 0);
+R.render(scene, cam);
+// drawn at twice the size and shrunk, with no alpha (the App Store refuses an icon that has it)
+const out = document.createElement('canvas'); out.width = out.height = S; const g = out.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high'; g.drawImage(R.domElement, 0, 0, S, S); document.body.append(out);
+window.icon = out; document.title = 'ready';
+if (location.search === '?save') { const a = document.createElement('a'); a.href = out.toDataURL('image/png'); a.download = 'icon.png'; a.click(); }
+</script>

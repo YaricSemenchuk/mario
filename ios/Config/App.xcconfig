@@ -1,0 +1,7 @@
+// The app's own settings; the rest is in the project.
+PRODUCT_BUNDLE_IDENTIFIER = app.promobile.superhop
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+// DEVELOPMENT_TEAM stands in Config/Team.xcconfig, which is not in git: one line, `DEVELOPMENT_TEAM = XXXXXXXXXX`
+#include? "Team.xcconfig"
