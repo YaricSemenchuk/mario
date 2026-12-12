@@ -31,6 +31,8 @@
                2px 2px 0 var(--ink), -2px 2px 0 var(--ink), 2px -2px 0 var(--ink), -2px -2px 0 var(--ink);
   }
   [hidden] { display: none !important; }
+  /* (without it an iPhone on its side makes the long texts bigger than they are set) */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { height: 100%; }
   body {
     margin: 0;
@@ -475,6 +477,7 @@
     width: min(680px, calc(100vw - 24px)); display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: start; pointer-events: none;
   }
   #ttHud[hidden] { display: none; }
+  @media (max-height: 460px) { body:has(#ttHud:not([hidden])) #track { display: none; } } /* on a phone the bars lie over the task */
   .tt-side { display: grid; gap: 3px; }
   .tt-side b { font: 900 12px/1 var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--white); text-shadow: var(--outline); }
   .tt-foe { text-align: right; }
@@ -528,6 +531,12 @@
   .quests li.done span { color: var(--ink-soft); }
   .quests li small { font: 600 12px/1.35 var(--ui); color: var(--ink-soft); }
   .shop-list { display: grid; gap: 8px; }
+  #scrAbout .card { width: min(560px, 100%); }
+  .about-list { max-height: min(52vh, 420px); overflow-y: auto; touch-action: pan-y; text-align: left; font: 600 13px/1.45 var(--ui); color: var(--ink-soft); }
+  .about-list h3 { margin: 12px 0 4px; font: 800 14px/1.2 var(--ui); color: var(--ink); }
+  .about-list h3:first-child { margin-top: 0; }
+  .about-list p { margin: 0 0 4px; overflow-wrap: anywhere; }
+  .about-list a { color: #1f5fc4; }
   .shop-item {
     display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; cursor: pointer;
     color: var(--ink); background: var(--white); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 4px 0 var(--ink); font: 800 15px/1.2 var(--ui);
@@ -709,15 +718,24 @@
     padding: 8px 12px; border-radius: 10px; background: #fff; color: #b3261e; border: 2px solid #b3261e;
     font: 700 12px/1.35 var(--ui); pointer-events: none; word-break: break-word;
   }
-  @media (max-height: 430px) {
+  #lowPower {
+    position: fixed; left: calc(env(safe-area-inset-left, 0px) + 14px); top: calc(env(safe-area-inset-top, 0px) + 14px); margin: 0; max-width: min(230px, 30vw);
+    padding: 8px 11px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); color: var(--ink); font: 700 12px/1.3 var(--ui); text-align: left;
+  }
+  #lowPower[hidden] { display: none; }
+  @media (max-height: 460px) { /* a phone on its side: the whole title fits without scrolling (460: the app has no browser bars) */
+    .title-wrap { max-width: min(820px, 100%); gap: 8px; }
+    .tagline { display: none; }
+    .title-modes { gap: 7px; }
+    .btn-mode { padding: 8px 12px; font-size: 12.5px; }
+    .howto { max-width: 78ch; font-size: 11px; }
+    #scrAbout .about-list { max-height: max(110px, calc(100dvh - 268px)); }
     .btn-main { padding: 12px 36px; font-size: 19px; }
     .card { padding: 16px 18px 18px; gap: 10px; }
-    .tagline { display: none; }
     .lvl { min-width: 0; padding: 5px 9px 6px; font-size: 13px; gap: 2px; }
     .lvl small { font-size: 9.5px; }
     .level-pick { gap: 6px; max-width: 780px; }
     .logo-big { font-size: clamp(52px, 19vh, 110px); }
-    .title-wrap { gap: 8px; }
     #scrShop h2 { display: none; }
     #scrShop .shop-list { max-height: max(120px, calc(100dvh - 226px)); }
     #scrShop .shop-item { padding: 7px 10px; }
@@ -881,6 +899,7 @@
 <div id="blind" hidden><p class="eyebrow">Прятки · ты водишь</p><b id="blindN"></b><p id="blindText"></p></div>
 
 <section class="screen screen-title" id="scrTitle">
+  <p id="lowPower" hidden>🔋 Включён режим энергосбережения, в нём айфон даёт игре только 30 кадров в секунду. Без него она вдвое плавнее: Настройки → Аккумулятор.</p>
   <div class="title-wrap">
     <h1 class="logo" aria-label="Super Hop 3D"><span class="logo-sm">SUPER</span><span class="logo-big">HOP<em>3D</em></span></h1>
     <p class="tagline">Исследуй Промо-остров, помогай жителям, собирай звёзды и открывай врата в новые миры.</p>
@@ -903,6 +922,7 @@
       <button class="btn btn-ghost btn-mode" id="btnReset" type="button" hidden>Новая игра</button>
       <button class="btn btn-ghost btn-mode" id="btnUpdate" type="button">🔄 Обновить игру</button>
       <button class="btn btn-ghost btn-mode" id="btnGfx" type="button">🖥 Графика</button>
+      <button class="btn btn-ghost btn-mode" id="btnAbout" type="button">Об игре</button>
     </div>
     <p class="howto" id="howto"></p>
     <p class="rotate-hint">Поверни телефон горизонтально, так удобнее</p>
@@ -1089,6 +1109,15 @@
   </div>
 </section>
 
+<section class="screen" id="scrAbout" hidden>
+  <div class="card">
+    <h2>Об игре</h2>
+    <p class="card-sub">Super Hop 3D делает Promobile. Персонажей и машины нарисовали художники, которые разрешают брать свои модели. Спасибо им! Модели упрощены, перекрашены и сжаты для игры.</p>
+    <div class="about-list" id="aboutList"></div>
+    <div class="card-actions"><button class="btn btn-ghost" id="btnAboutClose" type="button">Назад</button></div>
+  </div>
+</section>
+
 <section class="screen" id="scrFail" hidden>
   <div class="card">
     <h2>Игра не запустилась</h2>
@@ -1103,6 +1132,7 @@
     var shown = false;
     function report(msg) {
       if (shown) return; shown = true;
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hop) { console.error('Super Hop: ' + msg); return; } // (in the iOS app the log has it)
       var el = document.getElementById('errBar');
       el.textContent = 'Ошибка: ' + msg;
       el.hidden = false;
@@ -1131,6 +1161,10 @@ import * as THREE from 'three';
   'use strict';
   const $ = (id) => document.getElementById(id);
   const T = THREE;
+  // The iOS app (ios/) is built from this same file: its build sets APP to true, packs the libraries, the fonts and the models
+  // in, cuts out what stands between "@web-only" and "@end", and changes the names the App Store would not take
+  // (ios/store-edition.mjs). On the site APP is false and everything is as it always was.
+  const APP = false;
   function fail(msg) {
     for (const s of document.querySelectorAll('.screen')) s.hidden = true;
     if (msg) $('failMsg').textContent = msg;
@@ -1164,7 +1198,7 @@ import * as THREE from 'three';
   try {
     renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   } catch (e) {
-    fail('Браузер не поддерживает WebGL. Попробуй Chrome или Safari последней версии.');
+    fail(APP ? 'Не получилось включить графику. Закрой игру и открой её ещё раз.' : 'Браузер не поддерживает WebGL. Попробуй Chrome или Safari последней версии.');
     return;
   }
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -1195,7 +1229,13 @@ import * as THREE from 'three';
     mat.customProgramCacheKey = () => 'rim';
     return mat;
   }
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('Телефон сбросил графику, так бывает при нехватке памяти. Обнови страницу.'); });
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (!APP) { fail('Телефон сбросил графику, так бывает при нехватке памяти. Обнови страницу.'); return; }
+    // the app has no page to reload by hand: it starts again by itself once it is on the screen (the progress is saved)
+    const again = () => { if (!document.hidden) location.reload(); };
+    document.addEventListener('visibilitychange', again); again();
+  });
 
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(55, 1, 0.1, 240);
@@ -1337,8 +1377,10 @@ import * as THREE from 'three';
       g.fillStyle = used ? '#6b4526' : '#b86d0e'; g.fillRect(1, s - 3, s - 2, 2); g.fillRect(s - 3, 1, 2, s - 2);
       g.fillStyle = '#4e2c10'; [[4, 4], [s - 6, 4], [4, s - 6], [s - 6, s - 6]].forEach(([x, y]) => g.fillRect(x, y, 2, 2));
       if (used) return;
-      const Q = ['.####.', '##..##', '##..##', '....##', '...##.', '..##..', '..##..', '......', '..##..', '..##..'];
-      const ox = 10, oy = 6;
+      // (the question mark on an orange block is Nintendo's, so the app's blocks carry a star)
+      const Q = APP ? ['....#....', '....#....', '...###...', '#########', '.#######.', '..#####..', '..#####..', '.###.###.', '.#.....#.']
+        : ['.####.', '##..##', '##..##', '....##', '...##.', '..##..', '..##..', '......', '..##..', '..##..'];
+      const ox = APP ? 7 : 10, oy = APP ? 7 : 6;
       for (const [col, d] of [['#7a3f06', 1], ['#fff4d6', 0]]) {
         g.fillStyle = col;
         Q.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') g.fillRect(ox + i * 2 + d, oy + j * 2 + d, 2, 2); });
@@ -3469,12 +3511,14 @@ import * as THREE from 'three';
   // too), `face` sits on the head, `body` on the torso, `tail` on the hips
   GEO.wear = {
     // the Grinch in Santa's coat: a floppy red hat with a white band and pompom, a black belt with a gold buckle
+    // @web-only
     grinch: {
       top: mergedGeo([[HEMI_HI, 0xd8302a, M4(0, .2, -.01, .4, .3, .4)], [CYL, 0xffffff, M4(0, .22, 0, .43, .13, .43)],
         [CONE, 0xd8302a, M4(0, .6, -.08, .3, .5, .3, -.35, 0, 0)], [CONE, 0xd8302a, M4(.02, .78, -.35, .14, .36, .14, -1.75, 0, .2)],
         [SPH_HI, 0xffffff, M4(.04, .76, -.54, .11, .11, .11)]]),
       body: mergedGeo([[CYL, 0x2b2f4a, M4(0, .08, 0, .36, .08, .33)], [BOX, 0xffd23f, M4(0, .08, .325, .13, .1, .03)], [BOX, 0x2b2f4a, M4(0, .08, .335, .07, .05, .02)]]),
     },
+    // @end
     // a chicken from Chicken Gun: a red comb, a yellow beak with a red wattle under it, a fan of white tail feathers
     chicken: {
       top: mergedGeo([...[[.13, .45, .09], [0, .52, .12], [-.13, .46, .1]].map(([z, y, r]) => [SPH_HI, 0xe8352a, M4(0, y, z, .05, r, r * .8)]),
@@ -3700,9 +3744,11 @@ import * as THREE from 'three';
   // in head space: onto the model's cap (`at`), onto its bare head for the hats that take the cap's place (`bare`), and
   // for the ones named, onto its eyes and ears
   const HERO_MODELS = {
+    // @web-only
     mario: { url: 'models/mario.glb', head: ['cap', 'hair', 'eye', 'skin'], feet: ['shoe'], hands: ['glove'], cap: 'cap',
       arm: { sh: [.25, .348, -.011], el: .137, wr: .137 }, fingers: { at: .251, up: .047, mid: .075, thumb: .13 }, out: .4,
       hat: { at: -.14, bare: -.1, shades: -.05, phones: -.08 } },
+    // @end
     // The Neon Void Sentinel, the main hero: a robot with a TV for a head, made in Meshy from a photo of a toy and painted
     // from that photo. It stands as in the photo, arms down and legs apart, and it is longer in the leg and the arm than
     // the built hero, so its file brings a rig of its own (`fit`: where every joint is, how the arms and legs lie at bind,
@@ -4287,9 +4333,10 @@ import * as THREE from 'three';
     }
   }
   // after the title is up, every model in turn, so the worlds open with them
+  const aMoment = () => new Promise((done) => setTimeout(done, 50)); // between two models: a few frames for the game
   function charPreload() {
     const files = [...new Set(Object.values(CHARS).map((c) => c.f))];
-    files.reduce((p, f) => p.then(() => charLib(f).wait), Promise.resolve()).catch(() => {});
+    files.reduce((p, f) => p.then(() => charLib(f).wait).then(aMoment), Promise.resolve()).catch(() => {});
   }
 
   // ================= particles =================
@@ -10200,6 +10247,7 @@ import * as THREE from 'three';
     applyBloom();
     clearParticles(); clearPops();
     setWeather(def.weather || THEME_FX[def.theme].weather);
+    renderer.compile(scene, camera); // all the new shaders at once, side by side, instead of each when its turn to be drawn comes
   }
   // weather, ambience and footstep dust for each theme (a level can override weather and ambience)
   const THEME_FX = {
@@ -17505,12 +17553,14 @@ import * as THREE from 'three';
     { id: 'sentinel', name: 'Неоновый страж', price: 0, sub: 'Главный герой: голова-телевизор, ядро в груди и бластер на руке', sw: [0x16171d, 0xa055ff], model: 'sentinel',
       shirt: 0x22232b, over: 0x15161c, scarf: 0x8a3dff, scarf2: 0xe4ebf6, glove: 0x22232b, shoe: 0x15161c, cap: 0x15161c, dark: 0x8a3dff,
       face: { white: 0xe4ebf6, iris: 0xa055ff, hair: 0x15161c, brow: 0x15161c } },
+    // @web-only
     { id: 'mario', name: 'Марио', price: 0, sub: 'Кепка с буквой M, усы и синий комбинезон', sw: [0xe0302a, 0x2f4fb0], model: 'mario',
       shirt: 0xe0302a, over: 0x2f4fb0, scarf: 0xe0302a, scarf2: 0xffffff, glove: 0xffffff, shoe: 0x6a3a1c, cap: 0xe0302a, dark: 0xb02018,
       face: { hair: 0x3a2414, brow: 0x3a2414 } },
     { id: 'grinch', name: 'Гринч', price: 0, sub: 'Бесплатно! Зелёный мех, жёлтые глаза и колпак Санты', sw: [0x8cbf3f, 0xd8302a],
       shirt: 0xd8302a, over: 0xa81d18, scarf: 0xffffff, scarf2: 0xd8302a, glove: 0x8cbf3f, shoe: 0x2b2f4a, cap: 0xd8302a, dark: 0xffffff,
       face: { skin: 0x8cbf3f, nose: 0x76a82e, blush: 0x7aaa30, hair: 0x6f9a26, brow: 0x4f7a1a, white: 0xf2e24a, iris: 0xd8302a, sock: 0x8cbf3f } },
+    // @end
     { id: 'chicken', name: 'Чикен Ган', price: 0, sub: 'Бесплатно! Белые перья, гребешок, клюв и хвост', sw: [0xffffff, 0xe8352a],
       shirt: 0xffffff, over: 0xf4f1ea, scarf: 0xe8352a, scarf2: 0xffffff, glove: 0xffffff, shoe: 0xf29a1c, cap: 0xffffff, dark: 0xe8352a,
       face: { skin: 0xfbfaf6, nose: 0xffb52e, blush: 0xffc4c0, hair: 0xffffff, brow: 0xc9c3b6, sock: 0xffb52e } },
@@ -17887,7 +17937,7 @@ import * as THREE from 'three';
   }
   // every car of the Speedway, one after another, so the garage fills with the real ones
   function carPreload() {
-    [...new Set(Object.values(RIDES).filter((r) => r.car).map((r) => r.car.f))].reduce((p, f) => p.then(() => carLib(f).wait), Promise.resolve()).catch(() => {});
+    [...new Set(Object.values(RIDES).filter((r) => r.car).map((r) => r.car.f))].reduce((p, f) => p.then(() => carLib(f).wait).then(aMoment), Promise.resolve()).catch(() => {});
   }
 
   // ---------- the tuning shop: each real car's own paint, stickers, wheels and parts, all free ----------
@@ -17942,12 +17992,12 @@ import * as THREE from 'three';
     h *= 60; if (h < 0) h += 360;
     return [h, mx ? d / mx : 0, mx];
   };
-  function carSplit(lib, key) {
-    const shell = lib.body, mesh = shell.isMesh ? shell : shell.getObjectByProperty('isMesh', true);
-    shell.parent.updateMatrixWorld(true);
-    lib.mat = mesh.material;
-    lib.toCar = new T.Matrix4().copy(shell.parent.matrixWorld).invert().multiply(mesh.matrixWorld); // the mesh's numbers to metres
-    const g = mesh.geometry, pos = g.attributes.position, col = g.attributes.color, uv = g.attributes.uv, map = lib.mat.map;
+  const carOrder = (first, second, count) => {
+    const arr = new (count > 65535 ? Uint32Array : Uint16Array)(first.length + second.length); arr.set(first); arr.set(second, first.length);
+    return arr;
+  };
+  function carPart(g, map, key) {
+    const pos = g.attributes.position, col = g.attributes.color, uv = g.attributes.uv;
     let px = null, tw = 0, th = 0;
     if (map && uv && map.image) {
       tw = map.image.width; th = map.image.height;
@@ -17975,11 +18025,18 @@ import * as THREE from 'three';
       }
       (like(c) ? paint : keep).push(a, b, d);
     }
-    const order = (first, second, count) => {
-      const arr = new (count > 65535 ? Uint32Array : Uint16Array)(first.length + second.length); arr.set(first); arr.set(second, first.length);
-      return arr;
-    };
-    g.setIndex(new T.BufferAttribute(order(keep, paint, pos.count), 1)); g.clearGroups(); g.addGroup(0, keep.length, 0); g.addGroup(keep.length, paint.length, 1);
+    g.setIndex(new T.BufferAttribute(carOrder(keep, paint, pos.count), 1)); g.clearGroups(); g.addGroup(0, keep.length, 0); g.addGroup(keep.length, paint.length, 1);
+  }
+  function carSplit(lib, key) {
+    const shell = lib.body, mesh = shell.isMesh ? shell : shell.getObjectByProperty('isMesh', true);
+    shell.parent.updateMatrixWorld(true);
+    lib.mat = mesh.material;
+    lib.toCar = new T.Matrix4().copy(shell.parent.matrixWorld).invert().multiply(mesh.matrixWorld); // the mesh's numbers to metres
+    const g = mesh.geometry, pos = g.attributes.position;
+    // the paint apart from the rest, when a car first asks for it: it reads the texture and looks at every triangle, and a
+    // dozen cars at once held up the way into the Speedway for a second on a phone
+    let parted = false;
+    lib.part = () => { if (!parted) { parted = true; carPart(g, lib.mat.map, key); } };
     // each wheel: the tyre, and the rim inside 72% of its radius (by where its faces are, as the colours tell nothing on some)
     lib.ww = lib.wheels.map((w) => {
       const m = w.isMesh ? w : w.getObjectByProperty('isMesh', true), wg = m.geometry, wp = wg.attributes.position, wi = wg.index.array;
@@ -17989,39 +18046,71 @@ import * as THREE from 'three';
         let y = 0, z = 0; for (let k = 0; k < 3; k++) { y += wp.getY(wi[t + k]); z += wp.getZ(wi[t + k]); }
         (Math.hypot(y / 3 - cy, z / 3 - cz) < rr ? rim : tyre).push(wi[t], wi[t + 1], wi[t + 2]);
       }
-      wg.setIndex(new T.BufferAttribute(order(tyre, rim, wp.count), 1)); wg.clearGroups(); wg.addGroup(0, tyre.length, 0); wg.addGroup(tyre.length, rim.length, 1);
+      wg.setIndex(new T.BufferAttribute(carOrder(tyre, rim, wp.count), 1)); wg.clearGroups(); wg.addGroup(0, tyre.length, 0); wg.addGroup(tyre.length, rim.length, 1);
       return new T.Box3().setFromObject(w).getSize(_cv).x;
     });
     // the outline, by rays at the body (a low-poly side is one long face with no corner in its middle): how high the top
     // is along the car, in the middle and over where a wing's struts stand, and how low the side comes down at a point
-    const N = 24, v = new T.Vector3(), box = new T.Box3(), ray = new T.Raycaster(), DOWN = new T.Vector3(0, -1, 0), IN = new T.Vector3(-1, 0, 0);
+    const N = 24, v = new T.Vector3(), box = new T.Box3();
     for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(lib.toCar));
     const z0 = box.min.z, L = box.max.z - z0, W = box.max.x - box.min.x, cx = (box.min.x + box.max.x) / 2;
-    const hit = (o, dir) => { ray.set(o, dir); ray.far = 30; const h = ray.intersectObject(shell, true); return h.length ? h[0].point : null; };
-    const down = (x, z) => { const h = hit(v.set(x, box.max.y + 2, z), DOWN); return h ? h.y : -9; };
-    const top = new Float32Array(N), side = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const z = z0 + L * (i + .5) / N;
-      top[i] = Math.max(down(cx, z), down(cx - W * .08, z), down(cx + W * .08, z));
-      side[i] = Math.max(down(cx - W * .27, z), down(cx + W * .27, z));
-    }
-    for (const a of [top, side]) { // (a slice the rays missed takes its neighbour's)
-      for (let i = 1; i < N; i++) if (a[i] === -9) a[i] = a[i - 1];
-      for (let i = N - 2; i >= 0; i--) if (a[i] === -9) a[i] = a[i + 1];
-      if (a[0] === -9) a.fill(box.max.y);
-    }
+    // The rays all run along an axis, so a triangle is hit when the ray's point lies inside it as seen along that axis:
+    // a few sums for each instead of a real ray. Corners in metres, nine numbers a triangle; worked out at the first ray
+    let tri = null;
+    const corners = () => { // (of the whole body: on some cars it is in two pieces)
+      const out = [], m = new T.Matrix4(), back = new T.Matrix4().copy(shell.parent.matrixWorld).invert();
+      shell.traverse((o) => {
+        if (!o.isMesh) return;
+        const p = o.geometry.attributes.position, ix = o.geometry.index ? o.geometry.index.array : null, n = ix ? ix.length : p.count;
+        m.multiplyMatrices(back, o.matrixWorld);
+        for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, ix ? ix[i] : i).applyMatrix4(m); out.push(v.x, v.y, v.z); }
+      });
+      tri = new Float32Array(out);
+    };
+    // how far out along axis a (0: x, 1: y) the first face turned that way stands at the point (p along axis b, z); -Infinity for none
+    const face = (a, b, p, z) => {
+      if (!tri) corners();
+      let best = -Infinity; const turn = a ? -1 : 1; // (which way round a face's corners go when it looks along the axis)
+      for (let i = 0; i < tri.length; i += 9) {
+        const z1 = tri[i + 2], z2 = tri[i + 5], z3 = tri[i + 8];
+        if ((z1 < z && z2 < z && z3 < z) || (z1 > z && z2 > z && z3 > z)) continue;
+        const p1 = tri[i + b], p2 = tri[i + 3 + b], p3 = tri[i + 6 + b], area = ((p2 - p1) * (z3 - z1) - (p3 - p1) * (z2 - z1)) * turn;
+        if (area <= 0) continue;
+        const k2 = ((p - p1) * (z3 - z1) - (p3 - p1) * (z - z1)) * turn / area, k3 = ((p2 - p1) * (z - z1) - (p - p1) * (z2 - z1)) * turn / area;
+        if (k2 < 0 || k3 < 0 || k2 + k3 > 1) continue;
+        const q = tri[i + a] + (tri[i + 3 + a] - tri[i + a]) * k2 + (tri[i + 6 + a] - tri[i + a]) * k3;
+        if (q > best) best = q;
+      }
+      return best;
+    };
+    const down = (x, z) => { const y = face(1, 0, x, z); return y === -Infinity ? -9 : y; };
+    let tops = null;
+    const outline = () => {
+      const top = new Float32Array(N), side = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const z = z0 + L * (i + .5) / N;
+        top[i] = Math.max(down(cx, z), down(cx - W * .08, z), down(cx + W * .08, z));
+        side[i] = Math.max(down(cx - W * .27, z), down(cx + W * .27, z));
+      }
+      for (const a of [top, side]) { // (a slice the rays missed takes its neighbour's)
+        for (let i = 1; i < N; i++) if (a[i] === -9) a[i] = a[i - 1];
+        for (let i = N - 2; i >= 0; i--) if (a[i] === -9) a[i] = a[i + 1];
+        if (a[0] === -9) a.fill(box.max.y);
+      }
+      return (tops = { top, side });
+    };
     const lows = new Map();
     const low = (z) => { // from the left, rising: the first height the side is there
       const k = Math.round(z * 50);
       if (!lows.has(k)) {
         let y = box.min.y;
-        for (let h = box.min.y; h < box.max.y; h += .03) { const p = hit(v.set(box.max.x + 1, h, z), IN); if (p && p.x > cx) { y = h; break; } }
+        for (let h = box.min.y; h < box.max.y; h += .03) if (face(0, 1, h, z) > cx) { y = h; break; }
         lows.set(k, y);
       }
       return lows.get(k);
     };
     const at = (a, z) => { const f = clamp((z - z0) / L * N - .5, 0, N - 1), i = Math.floor(f), j = Math.min(N - 1, i + 1); return lerp(a[i], a[j], f - i); };
-    lib.out = { box, L, W, cx, top: (z) => at(top, z), side: (z) => at(side, z), low };
+    lib.out = { box, L, W, cx, top: (z) => at((tops || outline()).top, z), side: (z) => at((tops || outline()).side, z), low };
   }
 
   // the paint's material for one car: its colour (the factory's keeps the vertex colours and the texture) and finish,
@@ -18213,6 +18302,7 @@ import * as THREE from 'three';
     u.front = []; u.kw = []; u.pipes = []; u.paint = null; u.neon = null;
     const body = new T.Group(), shell = lib.body.clone(); body.add(shell); body.position.y = [0, -.045, .1][t.y];
     if (t.p || t.f || t.d || t.n) {
+      lib.part();
       u.paint = carPaint(lib, t, tuneLivery(t));
       const m = shell.isMesh ? shell : shell.getObjectByProperty('isMesh', true); m.material = [lib.mat, u.paint];
     }
@@ -20365,7 +20455,7 @@ import * as THREE from 'three';
 
   // ================= flow =================
   const screens = { title: $('scrTitle'), pause: $('scrPause'), clear: $('scrClear'), over: $('scrOver'), win: $('scrWin'), world: $('scrWorld'), shop: $('scrShop'), net: $('scrNet'),
-    craft: $('scrCraft'), sack: $('scrSack'), tune: $('scrTune') };
+    craft: $('scrCraft'), sack: $('scrSack'), tune: $('scrTune'), about: $('scrAbout') };
   const hudEl = $('hud'), touchEl = $('touch');
   function showScreen(name) { for (const k in screens) screens[k].hidden = k !== name; }
   function placePlayer(pt, facing = Math.PI) {
@@ -20890,7 +20980,7 @@ import * as THREE from 'three';
       : st === 'offline' ? 'Нет сети — попробуй ещё' : '🔄 Обновить игру';
   }
   async function checkUpdate() {
-    if (!/^https?:$/.test(location.protocol) || upd.state === 'busy' || performance.now() - upd.at < 3e5) return;
+    if (APP || !/^https?:$/.test(location.protocol) || upd.state === 'busy' || performance.now() - upd.at < 3e5) return;
     upd.at = performance.now();
     try {
       const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
@@ -20911,6 +21001,7 @@ import * as THREE from 'three';
     } catch (e) { upd.state = 'offline'; renderUpdate(); }
   }
   function updOnBoot() {
+    if (APP) { $('btnUpdate').hidden = true; return; } // (the App Store updates the app)
     try {
       const u = new URL(location.href);
       if (u.searchParams.has('v')) {
@@ -20951,6 +21042,33 @@ import * as THREE from 'three';
   $('btnGarage').addEventListener('click', () => { Snd.init(); openGarage(); });
   $('btnTune').addEventListener('click', () => { Snd.init(); tuneOpen(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); keys.clear(); } });
+  if (APP) addEventListener('hop:pause', () => { pause(); keys.clear(); }); // a call, Control Centre or a system alert over the game
+
+  // ---------- who made the models (their licences ask to say so); the README's Credits has the same with every change ----------
+  const CC_BY = [['Пингвины', 'Damon Pidhajecky', 'dLdYN_-2dlE'], ['Ёжики', 'Poly by Google', '8UNni5IvK_c'], ['Кошки', 'jeremy', '4Pp1CY3bC43'], ['Крабы', 'jeremy', 'bmZ6-LnPmp0'],
+    ['Верблюды', 'jeremy', '9mu4MbU4QtJ'], ['Снеговик', 'jeremy', 'aVl3UrWiDg1'], ['Мармеладные мишки', 'Poly by Google', '5zl16PPAItW'], ['Черепахи', 'jeremy', '0Sylqo1dCfu'],
+    ['Осьминог', 'jeremy', '6KQsV8qo5E0'], ['Дельфин', 'jeremy', '7wJMjOLO72P'], ['Медузы', 'Poly by Google', 'dA5osnS0Rzj'], ['Кролики', 'jeremy', 'eIA8cNdEn-4'],
+    ['Драконы', 'na3ee1', 'WIOTISRjeX'], ['Карт', 'Zsky', 'MkByxZCSMA'], ['Монстр-трак', 'Gilang Romadhan', 'etWba3RYzmi'], ['Машины', 'PuKkBuMXDD', 'RTwim9bhNd', 'kVcKsd2dEk'],
+    ['Машина', 'Ignition Labs', '5zUWP5UsLg-'], ['Машины', 'David Sirera', 'a_HKCtYAv2W', '1uZKezeldGG'], ['Машина', 'Grzybek', '1jB8I4t5w4'],
+    ['Машины', 'IvOfficial', 'ZEFWmOPSgh', 'SnIoWlh7S2'], ['Машина', 'Mobolaji', 'Jpar3f32mt']];
+  function renderAbout() {
+    const box = $('aboutList'); if (box.firstChild) return;
+    const link = (href, text) => { const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; return a; };
+    const add = (tag, ...parts) => { const el = document.createElement(tag); el.append(...parts); box.append(el); };
+    add('h3', link('https://yaricsemenchuk.github.io/mario/privacy.html', 'Политика конфиденциальности'));
+    add('h3', 'Модели по лицензии ', link('https://creativecommons.org/licenses/by/3.0/', 'CC BY 3.0'));
+    for (const [what, who, ...ids] of CC_BY) add('p', what + ': ' + who + ', ', ...ids.flatMap((id, i) => [i ? ', ' : '', link('https://poly.pizza/m/' + id, 'poly.pizza/m/' + id)]));
+    // @web-only
+    add('h3', 'Марио по лицензии ', link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'));
+    add('p', 'MatiasH290, ', link('https://sketchfab.com/3d-models/mario-obj-c549d24b60f74d8f85c7a5cbd2f55d0f', 'sketchfab.com'));
+    // @end
+    add('h3', 'Модели и текстуры без условий (CC0)');
+    add('p', 'Quaternius, Polygonal Mind, Exceptional_3D, scaranto, Greg Zaal и Poly Haven.');
+    add('h3', 'Код и шрифты');
+    add('p', 'three.js, meshoptimizer и Trystero (лицензия MIT), шрифты Rubik и Lilita One (SIL Open Font License).');
+  }
+  $('btnAbout').addEventListener('click', () => { renderAbout(); showScreen('about'); Snd.sfx.ui(); });
+  $('btnAboutClose').addEventListener('click', () => { showScreen('title'); Snd.sfx.ui(); });
 
   // ================= HUD =================
   const H = { score: $('hScore'), coins: $('hCoins'), world: $('hWorld'), time: $('hTime'), lives: $('hLives'), stars: $('hStars'), stage: $('hStage') };
@@ -20991,7 +21109,7 @@ import * as THREE from 'three';
   // swims, rides and waves on the other screens too. Only the pose travels; everyone keeps their own world, stars,
   // quests and wallet. The browsers talk to each other directly (WebRTC through Trystero, which meets the others through
   // public Nostr relays), so the game still needs no server of its own. The library loads only when a room is joined.
-  const NET_LIB = 'https://cdn.jsdelivr.net/npm/trystero@0.25.4/+esm';
+  const NET_LIB = APP ? '' : 'https://cdn.jsdelivr.net/npm/trystero@0.25.4/+esm';
   const NET_APP = 'super-hop-3d', NET_V = 10, NET_HZ = 20, NET_IDLE = .5, NET_DELAY = 110, NET_AWAY = 3000;
   // relays from Trystero's own list that answered when this was written; every player uses the same ones, so any two
   // of them share all eight (the library's default picks six by the app's name, and two of those were down)
@@ -21208,7 +21326,7 @@ import * as THREE from 'three';
     netLeave();
     net.code = code; net.last = code; net.state = 'loading'; net.err = ''; net.note = ''; net.joinedAt = performance.now(); netSave();
     renderNet();
-    try { if (!net.lib) net.lib = await import(NET_LIB); } catch (e) {
+    try { if (!net.lib) net.lib = await (APP ? import('trystero') : import(NET_LIB)); } catch (e) { // (the app has the library inside)
       if (net.code === code) { net.code = ''; net.state = 'off'; net.note = 'Не загрузилась игра по сети. Проверь интернет и попробуй ещё раз.'; renderNet(); }
       return;
     }
@@ -21225,7 +21343,7 @@ import * as THREE from 'three';
       room = net.lib.joinRoom({ appId: NET_APP, relayConfig: { urls: NET_RELAYS, warnOnRelayFailure: false } }, 'room-' + code, {
         onJoinError: () => { net.err = 'С кем-то из друзей не соединиться напрямую: не пускает сеть. Попробуйте другой Wi-Fi или мобильный интернет.'; renderNet(); },
       });
-    } catch (e) { net.code = ''; net.state = 'off'; net.note = 'Игра по сети не запустилась в этом браузере.'; renderNet(); return; }
+    } catch (e) { net.code = ''; net.state = 'off'; net.note = 'Игра по сети не запустилась' + (APP ? '.' : ' в этом браузере.'); renderNet(); return; }
     net.room = room; net.state = 'on'; net.openedAt = performance.now();
     const hello = room.makeAction('hello'), pose = room.makeAction('pose'), emo = room.makeAction('emote'), dl = room.makeAction('duel'), gn = room.makeAction('gun');
     net.act = { hello, pose, emo, duel: dl, gun: gn };
@@ -21257,6 +21375,12 @@ import * as THREE from 'three';
   addEventListener('pagehide', () => { if (net.room) try { net.room.leave(); } catch (e) { /* closing anyway */ } });
   // share the room's link: the phone's share sheet, or the clipboard on a computer
   async function netShare() {
+    if (APP) { // the app has no address of its own: the friend types the code in
+      const text = 'Поиграем вместе в Super Hop 3D! Открой игру, нажми «С друзьями» и введи код комнаты: ' + net.code;
+      try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.clipboard.writeText(text); net.note = 'Приглашение скопировано. Отправь его другу.'; } catch (e) { net.note = 'Назови другу код комнаты: ' + net.code; }
+      renderNet(); return;
+    }
     const url = location.origin + location.pathname + '?room=' + net.code, text = 'Поиграем вместе в Super Hop 3D! Комната ' + net.code;
     try { if (navigator.share) { await navigator.share({ title: 'Super Hop 3D', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(url); net.note = 'Ссылка скопирована. Отправь её другу.'; } catch (e) { net.note = 'Отправь другу ссылку: ' + url; }
@@ -21437,7 +21561,7 @@ import * as THREE from 'three';
     return { key, need: W && openStars() < W.need ? W.need : 0 };
   }
   function netWhere(g, loc) {
-    if (g.old) return 'у друга другая версия игры: обновите страницу';
+    if (g.old) return 'у друга другая версия игры: ' + (APP ? 'обновите её оба' : 'обновите страницу');
     if (!g.seen) return 'подключается…';
     if (!g.loc) return 'в меню';
     const away = performance.now() - g.seen > NET_AWAY, paused = g.last && g.last.flags & NF_PAUSED;
@@ -21457,7 +21581,7 @@ import * as THREE from 'three';
     let status = '';
     if (net.state === 'loading') status = 'Подключаемся…';
     else if (on) {
-      status = n ? 'В комнате ' + n + ' ' + plural(n, 'друг', 'друга', 'друзей') + '.' : 'Пока никого. Нажми «Позвать друга» и отправь ссылку.';
+      status = n ? 'В комнате ' + n + ' ' + plural(n, 'друг', 'друга', 'друзей') + '.' : 'Пока никого. Нажми «Позвать друга» и отправь ' + (APP ? 'ему код.' : 'ссылку.');
       if (!n && net.lib && net.lib.getRelaySockets && performance.now() - net.joinedAt > 8000) {
         const socks = Object.values(net.lib.getRelaySockets() || {});
         if (!socks.some((s) => s && s.readyState === 1)) status = 'Нет связи с сетью. Проверь интернет.';
@@ -21536,7 +21660,7 @@ import * as THREE from 'three';
     const code = netCleanCode($('netCode').value);
     $('netCode').value = code;
     if (code.length === CODE_LEN) { $('netCode').blur(); netJoin(code); }
-    else { net.note = 'Код комнаты — пять букв и цифр, его пишут в ссылке после room='; renderNet(); }
+    else { net.note = 'Код комнаты — пять букв и цифр, ' + (APP ? 'его видно у друга на экране' : 'его пишут в ссылке после room='); renderNet(); }
   });
   $('netCode').addEventListener('input', (e) => { const c = netCleanCode(e.target.value); if (c !== e.target.value) e.target.value = c; });
   $('netName').addEventListener('input', (e) => { net.name = e.target.value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 14); netSave(); });
@@ -22475,28 +22599,38 @@ import * as THREE from 'three';
   function applyBloom() { if (!bloomPass || !L) return; const lava = L.lavaY !== null; bloomPass.threshold = lava ? .9 : 1.6; bloomPass.strength = lava ? .55 : .35; }
   function renderScene() { if (fx) fxRender(); else renderer.render(scene, camera); }
 
-  let perfAcc = 0, perfN = 0;
+  // Auto tries a step down when the frames are few, and looks whether it has helped. If it has not, it was not the drawing
+  // that held them up, and the better picture comes back: an iPhone in Low Power Mode gives every page 30 frames a second,
+  // however little is drawn. (The app is told about that mode, so there it does not even try.)
+  let perfAcc = 0, perfN = 0, perfTry = null, perfBar = 45, lowPower = false;
+  if (APP) { // the app tells when the phone is in Low Power Mode, which halves the frames of every page
+    const power = () => { lowPower = window.hopLowPower === true; $('lowPower').hidden = !lowPower; };
+    addEventListener('hop:power', power); power();
+  }
   function watchPerf(dt) {
     if (gfxMode !== 'auto' || (G.state !== 'playing' && G.state !== 'title')) { perfAcc = perfN = 0; return; }
     perfAcc += dt; perfN++;
     if (perfAcc < 2.5) return;
-    const fps = perfN / perfAcc; perfAcc = perfN = 0;
-    if (fps >= 45) return;
-    if (quality > 0) { setQuality(quality - 1); store.set('gfxAuto', quality); }
-    else if (sun.castShadow) sun.castShadow = false; // the last resort, for this visit only
+    const fps = perfN / perfAcc, tried = perfTry; perfAcc = perfN = 0; perfTry = null;
+    if (tried && fps < tried.fps * 1.12) { perfBar = tried.fps * .8; tried.undo(); return; } // (till the frames get clearly fewer still)
+    if (tried && tried.level) store.set('gfxAuto2', quality);
+    if (fps >= (lowPower ? Math.min(perfBar, 25) : perfBar)) return;
+    const was = quality;
+    if (was > 0) { setQuality(was - 1); perfTry = { fps, level: true, undo: () => setQuality(was) }; }
+    else if (sun.castShadow) { sun.castShadow = false; perfTry = { fps, undo: () => { sun.castShadow = true; } }; } // the last resort, for this visit only
   }
   function gfxBoot() {
     const m = store.get('gfx', 'auto');
     gfxMode = GFX[m] ? m : 'auto';
-    const auto = store.get('gfxAuto', null);
+    const auto = store.get('gfxAuto2', null); // ('gfxAuto' is from when Low Power Mode was taken for a slow phone)
     setQuality(gfxMode !== 'auto' ? gfxMode : GFX[auto] && !GFX[auto].bloom ? auto : isTouch ? 1 : 2);
   }
   // one button on the title and one in the pause: Auto, then each level by hand, then Auto again (which starts afresh)
   function cycleGfx(e) {
     e.currentTarget.blur(); Snd.sfx.ui();
-    gfxMode = gfxMode === 'auto' ? 0 : gfxMode < GFX.length - 1 ? gfxMode + 1 : 'auto';
+    gfxMode = gfxMode === 'auto' ? 0 : gfxMode < GFX.length - 1 ? gfxMode + 1 : 'auto'; perfTry = null; perfBar = 45;
     store.set('gfx', gfxMode);
-    if (gfxMode === 'auto') store.set('gfxAuto', isTouch ? 1 : 2);
+    if (gfxMode === 'auto') store.set('gfxAuto2', isTouch ? 1 : 2);
     setQuality(gfxMode === 'auto' ? (isTouch ? 1 : 2) : gfxMode);
   }
   function gfxLabel() {
@@ -22688,7 +22822,7 @@ import * as THREE from 'three';
     });
   }
   // neon hotel names: the left half holds them in rows (horizontal signs), the right half in columns of stacked letters
-  function signTex() {
+  function baySignTex() {
     return canvasTex(1024, 512, (g) => {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       BAY_NAMES.forEach((n, i) => {
@@ -22729,7 +22863,7 @@ import * as THREE from 'three';
   function bayMats() {
     if (BAY.mat) return BAY.mat;
     const nrm = (n, s) => ({ normalMap: bayTex(n + '_n', false), normalScale: new T.Vector2(s, s) });
-    const sign = new T.MeshBasicMaterial({ map: signTex(), transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+    const sign = new T.MeshBasicMaterial({ map: baySignTex(), transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
     sign.color.setScalar(1.8);
     BAY.mat = {
       road: std(Object.assign({ map: bayTex('asphalt'), color: 0x8a8a90, roughness: .95 }, nrm('asphalt', .7))),
